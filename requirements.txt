@@ -19,3 +19,4 @@ rq>=1.16.0
 
 # Testing
 pytest>=8.0.0
+aiosmtpd>=1.4.0

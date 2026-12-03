@@ -118,3 +118,25 @@ class TestDataroomPrefix:
             assert res.status_code == 200
             assert "Traceback" not in res.text
             assert "Cannot extract Drive folder ID" in res.text
+
+    def test_status_badge_uses_rq_job_status_value(self, app_at_root, mock_redis_queue):
+        from unittest.mock import patch
+
+        from rq.job import JobStatus
+
+        fake_job = MagicMock()
+        fake_job.get_status.return_value = JobStatus.FAILED
+        fake_job.is_finished = False
+        fake_job.is_failed = True
+        fake_job.exc_info = "ValueError: boom"
+        fake_job.meta = {}
+        fake_job.result = None
+
+        with patch("app.main.Job") as job_cls:
+            job_cls.fetch.return_value = fake_job
+            client = app_at_root.test_client()
+            res = client.get("/status/rq-enum-job")
+            assert res.status_code == 200
+            assert "badge-failed" in res.text
+            assert "JobStatus.FAILED" not in res.text
+            assert ">failed<" in res.text

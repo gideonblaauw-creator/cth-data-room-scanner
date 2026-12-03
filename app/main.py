@@ -137,6 +137,16 @@ FORM_HTML = """<!DOCTYPE html>
 </html>"""
 
 
+def _job_status_label(status: object) -> str:
+    """RQ 3 returns JobStatus enums — badge CSS needs plain 'failed' / 'finished'."""
+    if hasattr(status, "value"):
+        return str(status.value)
+    text = str(status)
+    if text.startswith("JobStatus."):
+        return text.split(".", 1)[1].lower()
+    return text
+
+
 def _format_job_error(exc_info: str | None, meta: dict) -> str:
     """User-facing job failure text — no Python tracebacks in the browser."""
     if meta.get("error"):
@@ -260,7 +270,7 @@ def create_app() -> Flask:
                 FORM_HTML, job_id=job_id, status="failed", error="Job not found"
             )
 
-        status = job.get_status()
+        status = _job_status_label(job.get_status())
         result = None
         error = None
 

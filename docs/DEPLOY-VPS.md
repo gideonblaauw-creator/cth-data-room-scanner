@@ -57,8 +57,8 @@ Submission notifications (plain SMTP — every new form submit and job success/f
 | `NOTIFY_EMAIL` | Recipient (default `gideon.blaauw@cleantechhub.net`) |
 | `SMTP_HOST` | Outbound SMTP host |
 | `SMTP_PORT` | Usually `587` (STARTTLS) or `465` |
-| `SMTP_USER` | SMTP auth username |
-| `SMTP_PASSWORD` | SMTP auth password |
+| `SMTP_USER` | Optional — SMTP auth username (omit for open relay on private network) |
+| `SMTP_PASSWORD` | Optional — SMTP auth password |
 | `SMTP_FROM` | Optional From header |
 | `SMTP_STARTTLS` | `true` / `false` (default `true`) |
 
@@ -79,6 +79,14 @@ docker compose pull   # if using prebuilt images later
 docker compose up -d --build
 docker compose ps
 ```
+
+Web and worker must reach Redis on the Compose network (`redis:6379`). If `/dataroom/health` shows `"redis": false`, verify from inside the web container:
+
+```bash
+docker compose exec web python -c "import redis; print(redis.from_url('redis://redis:6379/0').ping())"
+```
+
+Expect `True`. If this times out, fix Docker networking/firewall before debugging the app.
 
 **Run model:** Docker Compose (systemd optional). To run on boot, add a unit that runs `docker compose up -d` in `/opt/cth-data-room-scanner`, or use the host’s existing compose orchestration.
 

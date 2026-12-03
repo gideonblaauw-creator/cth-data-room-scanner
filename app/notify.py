@@ -10,7 +10,6 @@ import logging
 import smtplib
 from datetime import datetime, timezone
 from email.message import EmailMessage
-from typing import Any
 
 from scanner import config
 
@@ -18,16 +17,27 @@ logger = logging.getLogger(__name__)
 
 
 def _smtp_configured() -> bool:
-    return bool(config.SMTP_HOST and config.SMTP_USER and config.SMTP_PASSWORD)
+    return bool(config.SMTP_HOST)
+
+
+def _smtp_auth_configured() -> bool:
+    return bool(config.SMTP_USER and config.SMTP_PASSWORD)
 
 
 def _warn_not_configured(context: str) -> None:
     logger.warning(
-        "SMTP notification skipped (%s): set SMTP_HOST, SMTP_USER, and SMTP_PASSWORD "
-        "(NOTIFY_EMAIL=%s)",
+        "SMTP notification skipped (%s): set SMTP_HOST (NOTIFY_EMAIL=%s)",
         context,
         config.NOTIFY_EMAIL,
     )
+
+
+def _smtp_from_address() -> str:
+    if config.SMTP_FROM:
+        return config.SMTP_FROM
+    if config.SMTP_USER:
+        return config.SMTP_USER
+    return "CTH Scanner <noreply@cleantechhub.net>"
 
 
 def send_mail(subject: str, body: str) -> bool:
@@ -38,7 +48,7 @@ def send_mail(subject: str, body: str) -> bool:
 
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = config.SMTP_FROM or config.SMTP_USER
+    msg["From"] = _smtp_from_address()
     msg["To"] = config.NOTIFY_EMAIL
     msg.set_content(body)
 
@@ -46,7 +56,8 @@ def send_mail(subject: str, body: str) -> bool:
         with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=30) as smtp:
             if config.SMTP_STARTTLS:
                 smtp.starttls()
-            smtp.login(config.SMTP_USER, config.SMTP_PASSWORD)
+            if _smtp_auth_configured():
+                smtp.login(config.SMTP_USER, config.SMTP_PASSWORD)
             smtp.send_message(msg)
         logger.info("Notification sent: %s → %s", subject, config.NOTIFY_EMAIL)
         return True

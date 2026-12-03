@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -59,6 +60,80 @@ class TestSendMail:
                 ok = notify.send_mail("Fail", "Body")
         assert ok is False
         assert any("Failed to send notification" in r.message for r in caplog.records)
+
+
+class TestOptionalSmtpAuth:
+    def test_no_login_without_credentials(self, monkeypatch):
+        monkeypatch.setattr(config, "SMTP_USER", "")
+        monkeypatch.setattr(config, "SMTP_PASSWORD", "")
+        mock_smtp = MagicMock()
+        mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+        mock_smtp.__exit__ = MagicMock(return_value=False)
+
+        with patch("app.notify.smtplib.SMTP", return_value=mock_smtp):
+            ok = notify.send_mail("No auth", "Body")
+
+        assert ok is True
+        mock_smtp.login.assert_not_called()
+        mock_smtp.send_message.assert_called_once()
+
+
+class TestLiveSmtpRelay:
+    def test_submission_and_completion_emails_no_auth(self, monkeypatch):
+        pytest.importorskip("aiosmtpd")
+        from aiosmtpd.controller import Controller
+
+        recorded: list = []
+
+        class RecordingHandler:
+            async def handle_DATA(self, server, session, envelope):
+                recorded.append(envelope)
+                return "250 OK"
+
+        handler = RecordingHandler()
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        controller = Controller(handler, hostname="127.0.0.1", port=port)
+        controller.start()
+        try:
+            monkeypatch.setattr(config, "SMTP_HOST", "127.0.0.1")
+            monkeypatch.setattr(config, "SMTP_PORT", port)
+            monkeypatch.setattr(config, "SMTP_USER", "")
+            monkeypatch.setattr(config, "SMTP_PASSWORD", "")
+            monkeypatch.setattr(config, "SMTP_STARTTLS", False)
+            monkeypatch.setattr(
+                config, "NOTIFY_EMAIL", "gideon.blaauw@cleantechhub.net"
+            )
+
+            assert notify.notify_submission(
+                company_name="RelayCo",
+                contact="founder@relay.com",
+                drive_url="https://drive.google.com/drive/folders/abcdefghij",
+                job_id="live-job-1",
+            )
+            assert notify.notify_job_finished(
+                company_name="RelayCo",
+                job_id="live-job-1",
+                overall_score=4.0,
+                recommendation="go",
+                drive_folder_url="https://drive.google.com/drive/folders/out123",
+                summary="Scan complete",
+            )
+
+            assert len(recorded) == 2
+            for envelope in recorded:
+                assert "gideon.blaauw@cleantechhub.net" in envelope.rcpt_tos
+            subjects = [
+                line.decode()
+                for env in recorded
+                for line in env.content.split(b"\n")
+                if line.lower().startswith(b"subject:")
+            ]
+            assert any("New submission" in s for s in subjects)
+            assert any("Scan complete" in s for s in subjects)
+        finally:
+            controller.stop()
 
 
 class TestJobNotifications:
