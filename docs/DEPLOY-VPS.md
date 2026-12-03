@@ -1,7 +1,7 @@
 # Deploy — CTH Data Room Scanner on OVH VPS
 
-Target URL: **https://apps.cleantechhub.net/dataroom**  
-Edge: **Caddy** (TLS) + **oauth2-proxy** (Google SSO) → Flask on `127.0.0.1:8095`.
+Target URL: **https://apps.cleantechhub.net/dataroom** (public — no site login)  
+Edge: **Caddy** (TLS) → Flask on `127.0.0.1:8095`.
 
 This document is for operators on the VPS. The Cloud Agent does not SSH or deploy; merge the PR and follow these steps manually.
 
@@ -70,13 +70,16 @@ Expect JSON with `"status":"ok"` when Redis is healthy.
 
 ## 4. Caddy
 
-In the `apps.cleantechhub.net` server block, import the snippet from this repo:
+Import the snippet **before** any site-wide Basic auth on `apps.cleantechhub.net` so `/dataroom` stays public:
 
 ```caddyfile
-import /opt/cth-data-room-scanner/deploy/caddy/dataroom.caddy
+apps.cleantechhub.net {
+    import /opt/cth-data-room-scanner/deploy/caddy/dataroom.caddy
+    # ... basicauth / other handlers for remaining paths ...
+}
 ```
 
-Ensure the shared **`oauth2_forward_auth`** snippet matches other internal apps (oauth2-proxy on `127.0.0.1:4180`). See comments in `deploy/caddy/dataroom.caddy`.
+See ordering notes in `deploy/caddy/dataroom.caddy`.
 
 ```bash
 caddy validate --config /etc/caddy/Caddyfile
@@ -97,13 +100,13 @@ pytest tests/test_hitl_demo.py -v -k fixture
 
 Uses only `fixtures/sample-dataroom/` — no Drive crawl, no API keys.
 
-### B. HTTP prefix + auth (after reload)
+### B. HTTP prefix (after reload)
 
-From a machine with a valid Google SSO session (browser):
+No browser login required for `/dataroom`:
 
 1. Open `https://apps.cleantechhub.net/dataroom/`
 2. Confirm the scan form loads and the form `action` is under `/dataroom/scan`.
-3. `https://apps.cleantechhub.net/dataroom/health` → JSON OK (may still require SSO depending on Caddy routing).
+3. `curl -sS https://apps.cleantechhub.net/dataroom/health` → JSON OK (no `401` from Caddy).
 
 Automated prefix tests (no network):
 
@@ -127,5 +130,5 @@ Only after fixture and health checks pass. Use a **test** Drive folder shared wi
 |---------|--------|
 | 502 on `/dataroom` | `docker compose logs web`; port 8095 listening on 127.0.0.1 |
 | Static assets / links go to `/scan` not `/dataroom/scan` | `APPLICATION_ROOT=/dataroom` in `.env`; restart `web` |
-| 401 loop | oauth2-proxy / `oauth2_forward_auth` snippet |
+| 401 on `/dataroom` | Move dataroom `import` above site-wide `basicauth` in Caddy |
 | Redis degraded | `docker compose logs redis`; `REDIS_URL` |

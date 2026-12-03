@@ -1,25 +1,23 @@
 # CTH Data Room Scanner — https://apps.cleantechhub.net/dataroom
 #
+# PUBLIC route — no oauth2-proxy, forward_auth, or Google SSO on this path.
+#
+# Place this import (or the handle block below) BEFORE any site-wide `basicauth`
+# or catch-all handlers in the apps.cleantechhub.net server block so /dataroom
+# is not caught by Basic auth on other apps.
+#
 # Prerequisites on the OVH VPS:
 #   - Stack running via docker compose (web on 127.0.0.1:8095 by default; override PORT in .env)
 #   - APPLICATION_ROOT=/dataroom in the scanner .env (same value as the public path prefix)
-#   - oauth2-proxy listening on 127.0.0.1:4180 (Google SSO), shared with other internal apps
 #
 # Wire into the apps.cleantechhub.net site block:
 #   import /opt/cth-data-room-scanner/deploy/caddy/dataroom.caddy
 #
-# Placeholder: reuse the same forward_auth snippet as LexiScan / other apps on this host.
-# Typical site Caddyfile fragment (adjust path to match your server):
-#
-#   (oauth2_forward_auth) {
-#     forward_auth 127.0.0.1:4180 {
-#       uri /oauth2/auth
-#       copy_headers X-Auth-Request-User X-Auth-Request-Email X-Auth-Request-Preferred-Username
-#       @unauth status 401 403
-#       handle_response @unauth {
-#         redir * /oauth2/start?rd={scheme}://{host}{uri}
-#       }
-#     }
+# Example ordering:
+#   apps.cleantechhub.net {
+#     import /opt/cth-data-room-scanner/deploy/caddy/dataroom.caddy
+#     basicauth /* { ... }   # other paths only — must come after the dataroom handle
+#     ...
 #   }
 #
 # Validate and reload:
@@ -27,8 +25,6 @@
 #   sudo systemctl reload caddy
 
 handle /dataroom* {
-	import oauth2_forward_auth
-
 	reverse_proxy 127.0.0.1:8095 {
 		header_up Host {host}
 		header_up X-Forwarded-Prefix /dataroom
