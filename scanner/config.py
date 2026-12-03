@@ -46,6 +46,23 @@ APPLICATION_ROOT = _root
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 RQ_QUEUE_NAME = os.getenv("RQ_QUEUE_NAME", "cth-scans")
 
+# Submission notifications (plain SMTP — no Resend)
+NOTIFY_EMAIL = os.getenv("NOTIFY_EMAIL", "gideon.blaauw@cleantechhub.net")
+SMTP_HOST = os.getenv("SMTP_HOST", "").strip()
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USER = os.getenv("SMTP_USER", "").strip()
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+SMTP_FROM = os.getenv("SMTP_FROM", "").strip()
+SMTP_STARTTLS = os.getenv("SMTP_STARTTLS", "true").lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+
+# HTTP body size limit (Flask MAX_CONTENT_LENGTH)
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(1024 * 1024)))
+
 # Seller legal entity (report footer)
 SELLER_LEGAL_NAME = os.getenv(
     "SELLER_LEGAL_NAME", "CLEANTECHHUB INTERNATIONAL S.L."

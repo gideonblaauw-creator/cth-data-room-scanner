@@ -7,10 +7,11 @@ Binds to 127.0.0.1 by default — Caddy terminates TLS at the edge.
 from __future__ import annotations
 
 import logging
-import os
 import uuid
+from datetime import datetime, timezone
 
 from flask import Flask, redirect, render_template_string, request, url_for
+from werkzeug.exceptions import RequestEntityTooLarge
 from redis import Redis
 from rq import Queue
 from rq.job import Job
@@ -19,6 +20,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from app.wsgi import ScriptNameMiddleware
 from scanner import config as scanner_config
 from scanner.config import APP_HOST, APP_PORT, REDIS_URL, RQ_QUEUE_NAME
+from scanner.crawl import parse_drive_folder
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -69,6 +71,10 @@ FORM_HTML = """<!DOCTYPE html>
     .badge-started { background: #DBEAFE; color: #1E40AF; }
     .badge-finished { background: #D8F3DC; color: #1B4332; }
     .badge-failed { background: #FEE2E2; color: #991B1B; }
+    .form-error {
+      margin-bottom: 16px; padding: 12px 14px; border-radius: 8px;
+      background: #FEE2E2; color: #991B1B; font-size: 0.9rem;
+    }
     footer { margin-top: 40px; text-align: center; font-size: 0.75rem; color: #a0aec0; }
   </style>
 </head>
@@ -77,13 +83,24 @@ FORM_HTML = """<!DOCTYPE html>
     <h1>CTH Data Room Scanner</h1>
     <p class="subtitle">Informe de due diligence automatizado — HTML + PDF</p>
 
+    {% if form_error %}
+    <div class="form-error" role="alert">{{ form_error }}</div>
+    {% endif %}
+
     <form method="POST" action="{{ url_for('submit_scan') }}">
       <label for="drive_url">Enlace carpeta Google Drive</label>
       <input type="url" id="drive_url" name="drive_url" required
-        placeholder="https://drive.google.com/drive/folders/...">
+        placeholder="https://drive.google.com/drive/folders/..."
+        value="{{ drive_url or '' }}">
 
       <label for="company_name">Nombre de la empresa</label>
-      <input type="text" id="company_name" name="company_name" required>
+      <input type="text" id="company_name" name="company_name" required
+        value="{{ company_name or '' }}">
+
+      <label for="contact">Contacto (email o nombre)</label>
+      <input type="text" id="contact" name="contact"
+        placeholder="founder@empresa.com"
+        value="{{ contact or '' }}">
 
       <label for="lang">Idioma del informe</label>
       <select id="lang" name="lang">
@@ -155,6 +172,7 @@ def _apply_proxy_and_prefix_middleware(app: Flask, application_root: str) -> Non
 def create_app() -> Flask:
     application_root = scanner_config.APPLICATION_ROOT
     app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = scanner_config.MAX_UPLOAD_BYTES
     if application_root:
         app.config["APPLICATION_ROOT"] = application_root
 
@@ -162,6 +180,19 @@ def create_app() -> Flask:
     queue = Queue(RQ_QUEUE_NAME, connection=redis_conn)
     app.extensions["redis"] = redis_conn
     app.extensions["queue"] = queue
+
+    @app.errorhandler(RequestEntityTooLarge)
+    def handle_request_too_large(_exc: RequestEntityTooLarge):
+        return (
+            render_template_string(
+                FORM_HTML,
+                form_error=(
+                    "La solicitud es demasiado grande (máx. "
+                    f"{scanner_config.MAX_UPLOAD_BYTES // 1024} KB). Reduce el texto del formulario."
+                ),
+            ),
+            413,
+        )
 
     @app.route("/", methods=["GET"])
     def index():
@@ -171,14 +202,35 @@ def create_app() -> Flask:
     def submit_scan():
         drive_url = request.form.get("drive_url", "").strip()
         company_name = request.form.get("company_name", "").strip()
+        contact = request.form.get("contact", "").strip()
         lang = request.form.get("lang", "es")
         context_notes = request.form.get("context_notes", "").strip()
 
-        if not drive_url or not company_name:
-            return redirect(url_for("index"))
+        form_ctx = {
+            "drive_url": drive_url,
+            "company_name": company_name,
+            "contact": contact,
+        }
 
+        if not drive_url or not company_name:
+            return render_template_string(
+                FORM_HTML,
+                form_error="Indica el enlace de Drive y el nombre de la empresa.",
+                **form_ctx,
+            )
+
+        _folder_id, drive_err = parse_drive_folder(drive_url)
+        if drive_err:
+            return render_template_string(
+                FORM_HTML,
+                form_error=drive_err,
+                **form_ctx,
+            )
+
+        from app.notify import notify_submission
         from app.tasks import run_scan_job
 
+        job_id = str(uuid.uuid4())
         job = queue.enqueue(
             run_scan_job,
             drive_url,
@@ -187,7 +239,15 @@ def create_app() -> Flask:
             context_notes,
             job_timeout="30m",
             result_ttl=86400,
-            job_id=str(uuid.uuid4()),
+            job_id=job_id,
+        )
+        contact_for_mail = contact or context_notes
+        notify_submission(
+            company_name=company_name,
+            contact=contact_for_mail,
+            drive_url=drive_url,
+            job_id=job.id,
+            submitted_at=datetime.now(timezone.utc),
         )
         return redirect(url_for("job_status", job_id=job.id))
 

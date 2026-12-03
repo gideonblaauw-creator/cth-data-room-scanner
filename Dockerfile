@@ -5,6 +5,7 @@ WORKDIR /app
 # System deps for Playwright + WeasyPrint fallback
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    libatomic1 \
     fonts-liberation \
     libnss3 \
     libatk-bridge2.0-0 \

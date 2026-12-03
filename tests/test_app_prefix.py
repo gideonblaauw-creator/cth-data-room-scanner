@@ -88,7 +88,7 @@ class TestDataroomPrefix:
         res = client.post(
             "/dataroom/scan",
             data={
-                "drive_url": "https://drive.google.com/drive/folders/abc",
+                "drive_url": "https://drive.google.com/drive/folders/abcdefghij",
                 "company_name": "Fixture Co",
             },
             follow_redirects=False,

@@ -41,6 +41,28 @@ Required for live scans:
 | `REDIS_URL` | `redis://redis:6379/0` in compose |
 | `APPLICATION_ROOT` | `/dataroom` (must match Caddy path) |
 | `PORT` | `8095` (must match Caddy `reverse_proxy` and compose bind) |
+| `MAX_UPLOAD_BYTES` | Optional; default `1048576` (1 MB form body limit) |
+
+**Google service account (required for live scans):**
+
+1. Create or reuse a Google Cloud service account with **Drive API** enabled.
+2. Download the JSON key; store only on the VPS (e.g. `secrets/google-sa.json`).
+3. Set `GOOGLE_APPLICATION_CREDENTIALS=/secrets/google-sa.json` in `.env` (same path as the compose volume mount).
+4. Share each client data-room folder and the **reports output** folder (`DRIVE_REPORTS_FOLDER_ID`) with the service account email (`client_email` in the JSON).
+
+Submission notifications (plain SMTP — every new form submit and job success/failure emails **gideon.blaauw@cleantechhub.net** by default):
+
+| Variable | Notes |
+|----------|--------|
+| `NOTIFY_EMAIL` | Recipient (default `gideon.blaauw@cleantechhub.net`) |
+| `SMTP_HOST` | Outbound SMTP host |
+| `SMTP_PORT` | Usually `587` (STARTTLS) or `465` |
+| `SMTP_USER` | SMTP auth username |
+| `SMTP_PASSWORD` | SMTP auth password |
+| `SMTP_FROM` | Optional From header |
+| `SMTP_STARTTLS` | `true` / `false` (default `true`) |
+
+If SMTP is unset, the app logs a warning and continues (scans are not blocked).
 
 Mount the Google service account JSON (never commit):
 
