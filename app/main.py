@@ -120,6 +120,24 @@ FORM_HTML = """<!DOCTYPE html>
 </html>"""
 
 
+def _format_job_error(exc_info: str | None, meta: dict) -> str:
+    """User-facing job failure text — no Python tracebacks in the browser."""
+    if meta.get("error"):
+        return str(meta["error"])
+    if not exc_info:
+        return "Unknown error"
+    lines = [ln.strip() for ln in str(exc_info).strip().splitlines() if ln.strip()]
+    for line in reversed(lines):
+        if line.endswith(":"):
+            continue
+        if line.startswith("Traceback"):
+            continue
+        if line.startswith("File "):
+            continue
+        return line
+    return lines[-1] if lines else "Scan failed"
+
+
 def _apply_proxy_and_prefix_middleware(app: Flask, application_root: str) -> None:
     """Trust X-Forwarded-* from Caddy; honor APPLICATION_ROOT / SCRIPT_NAME."""
     app.wsgi_app = ScriptNameMiddleware(app.wsgi_app, application_root)
@@ -191,7 +209,10 @@ def create_app() -> Flask:
             if isinstance(result, dict):
                 result = result.get("summary", str(result))
         elif job.is_failed:
-            error = str(job.exc_info or job.meta.get("error", "Unknown error"))
+            error = _format_job_error(
+                str(job.exc_info) if job.exc_info else None,
+                job.meta or {},
+            )
 
         return render_template_string(
             FORM_HTML, job_id=job_id, status=status, result=result, error=error
