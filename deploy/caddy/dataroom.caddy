@@ -1,0 +1,36 @@
+# CTH Data Room Scanner — https://apps.cleantechhub.net/dataroom
+#
+# Prerequisites on the OVH VPS:
+#   - Stack running via docker compose (web on 127.0.0.1:8095 by default; override PORT in .env)
+#   - APPLICATION_ROOT=/dataroom in the scanner .env (same value as the public path prefix)
+#   - oauth2-proxy listening on 127.0.0.1:4180 (Google SSO), shared with other internal apps
+#
+# Wire into the apps.cleantechhub.net site block:
+#   import /opt/cth-data-room-scanner/deploy/caddy/dataroom.caddy
+#
+# Placeholder: reuse the same forward_auth snippet as LexiScan / other apps on this host.
+# Typical site Caddyfile fragment (adjust path to match your server):
+#
+#   (oauth2_forward_auth) {
+#     forward_auth 127.0.0.1:4180 {
+#       uri /oauth2/auth
+#       copy_headers X-Auth-Request-User X-Auth-Request-Email X-Auth-Request-Preferred-Username
+#       @unauth status 401 403
+#       handle_response @unauth {
+#         redir * /oauth2/start?rd={scheme}://{host}{uri}
+#       }
+#     }
+#   }
+#
+# Validate and reload:
+#   caddy validate --config /etc/caddy/Caddyfile
+#   sudo systemctl reload caddy
+
+handle /dataroom* {
+	import oauth2_forward_auth
+
+	reverse_proxy 127.0.0.1:8095 {
+		header_up Host {host}
+		header_up X-Forwarded-Prefix /dataroom
+	}
+}

@@ -29,6 +29,7 @@ docker compose up --build
 
 # 4. Open form
 open http://127.0.0.1:8080
+# Production VPS: docs/DEPLOY-VPS.md — https://apps.cleantechhub.net/dataroom (port 8095)
 ```
 
 Services:

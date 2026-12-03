@@ -9,21 +9,19 @@ from __future__ import annotations
 import logging
 import os
 import uuid
-from pathlib import Path
 
 from flask import Flask, redirect, render_template_string, request, url_for
 from redis import Redis
 from rq import Queue
 from rq.job import Job
+from werkzeug.middleware.proxy_fix import ProxyFix
 
+from app.wsgi import ScriptNameMiddleware
+from scanner import config as scanner_config
 from scanner.config import APP_HOST, APP_PORT, REDIS_URL, RQ_QUEUE_NAME
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-
-app = Flask(__name__)
-redis_conn = Redis.from_url(REDIS_URL)
-queue = Queue(RQ_QUEUE_NAME, connection=redis_conn)
 
 FORM_HTML = """<!DOCTYPE html>
 <html lang="es">
@@ -79,7 +77,7 @@ FORM_HTML = """<!DOCTYPE html>
     <h1>CTH Data Room Scanner</h1>
     <p class="subtitle">Informe de due diligence automatizado — HTML + PDF</p>
 
-    <form method="POST" action="/scan">
+    <form method="POST" action="{{ url_for('submit_scan') }}">
       <label for="drive_url">Enlace carpeta Google Drive</label>
       <input type="url" id="drive_url" name="drive_url" required
         placeholder="https://drive.google.com/drive/folders/...">
@@ -112,7 +110,7 @@ FORM_HTML = """<!DOCTYPE html>
       {% if error %}
       <pre style="color:#991B1B">{{ error }}</pre>
       {% endif %}
-      <p style="margin-top:12px"><a href="/status/{{ job_id }}">Actualizar estado</a></p>
+      <p style="margin-top:12px"><a href="{{ url_for('job_status', job_id=job_id) }}">Actualizar estado</a></p>
     </div>
     {% endif %}
 
@@ -122,69 +120,97 @@ FORM_HTML = """<!DOCTYPE html>
 </html>"""
 
 
-@app.route("/", methods=["GET"])
-def index():
-    return render_template_string(FORM_HTML)
-
-
-@app.route("/scan", methods=["POST"])
-def submit_scan():
-    drive_url = request.form.get("drive_url", "").strip()
-    company_name = request.form.get("company_name", "").strip()
-    lang = request.form.get("lang", "es")
-    context_notes = request.form.get("context_notes", "").strip()
-
-    if not drive_url or not company_name:
-        return redirect(url_for("index"))
-
-    from app.tasks import run_scan_job
-
-    job = queue.enqueue(
-        run_scan_job,
-        drive_url,
-        company_name,
-        lang,
-        context_notes,
-        job_timeout="30m",
-        result_ttl=86400,
-        job_id=str(uuid.uuid4()),
+def _apply_proxy_and_prefix_middleware(app: Flask, application_root: str) -> None:
+    """Trust X-Forwarded-* from Caddy; honor APPLICATION_ROOT / SCRIPT_NAME."""
+    app.wsgi_app = ScriptNameMiddleware(app.wsgi_app, application_root)
+    # When APPLICATION_ROOT is set, PATH_INFO is normalized in ScriptNameMiddleware;
+    # avoid stacking X-Forwarded-Prefix onto SCRIPT_NAME.
+    app.wsgi_app = ProxyFix(
+        app.wsgi_app,
+        x_for=1,
+        x_proto=1,
+        x_host=1,
+        x_prefix=0 if application_root else 1,
     )
-    return redirect(url_for("job_status", job_id=job.id))
 
 
-@app.route("/status/<job_id>")
-def job_status(job_id: str):
-    try:
-        job = Job.fetch(job_id, connection=redis_conn)
-    except Exception:
+def create_app() -> Flask:
+    application_root = scanner_config.APPLICATION_ROOT
+    app = Flask(__name__)
+    if application_root:
+        app.config["APPLICATION_ROOT"] = application_root
+
+    redis_conn = Redis.from_url(REDIS_URL)
+    queue = Queue(RQ_QUEUE_NAME, connection=redis_conn)
+    app.extensions["redis"] = redis_conn
+    app.extensions["queue"] = queue
+
+    @app.route("/", methods=["GET"])
+    def index():
+        return render_template_string(FORM_HTML)
+
+    @app.route("/scan", methods=["POST"])
+    def submit_scan():
+        drive_url = request.form.get("drive_url", "").strip()
+        company_name = request.form.get("company_name", "").strip()
+        lang = request.form.get("lang", "es")
+        context_notes = request.form.get("context_notes", "").strip()
+
+        if not drive_url or not company_name:
+            return redirect(url_for("index"))
+
+        from app.tasks import run_scan_job
+
+        job = queue.enqueue(
+            run_scan_job,
+            drive_url,
+            company_name,
+            lang,
+            context_notes,
+            job_timeout="30m",
+            result_ttl=86400,
+            job_id=str(uuid.uuid4()),
+        )
+        return redirect(url_for("job_status", job_id=job.id))
+
+    @app.route("/status/<job_id>")
+    def job_status(job_id: str):
+        try:
+            job = Job.fetch(job_id, connection=redis_conn)
+        except Exception:
+            return render_template_string(
+                FORM_HTML, job_id=job_id, status="failed", error="Job not found"
+            )
+
+        status = job.get_status()
+        result = None
+        error = None
+
+        if job.is_finished:
+            result = job.result
+            if isinstance(result, dict):
+                result = result.get("summary", str(result))
+        elif job.is_failed:
+            error = str(job.exc_info or job.meta.get("error", "Unknown error"))
+
         return render_template_string(
-            FORM_HTML, job_id=job_id, status="failed", error="Job not found"
+            FORM_HTML, job_id=job_id, status=status, result=result, error=error
         )
 
-    status = job.get_status()
-    result = None
-    error = None
+    @app.route("/health")
+    def health():
+        try:
+            redis_conn.ping()
+            redis_ok = True
+        except Exception:
+            redis_ok = False
+        return {"status": "ok" if redis_ok else "degraded", "redis": redis_ok}
 
-    if job.is_finished:
-        result = job.result
-        if isinstance(result, dict):
-            result = result.get("summary", str(result))
-    elif job.is_failed:
-        error = str(job.exc_info or job.meta.get("error", "Unknown error"))
-
-    return render_template_string(
-        FORM_HTML, job_id=job_id, status=status, result=result, error=error
-    )
+    _apply_proxy_and_prefix_middleware(app, application_root)
+    return app
 
 
-@app.route("/health")
-def health():
-    try:
-        redis_conn.ping()
-        redis_ok = True
-    except Exception:
-        redis_ok = False
-    return {"status": "ok" if redis_ok else "degraded", "redis": redis_ok}
+app = create_app()
 
 
 def main():
