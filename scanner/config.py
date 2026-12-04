@@ -28,9 +28,20 @@ DRIVE_REPORTS_FOLDER_ID = os.getenv(
 # Google Drive API — service account JSON path (never commit the key)
 GOOGLE_APPLICATION_CREDENTIALS = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "")
 
-# LLM for headless scoring
+# LLM for headless scoring (in-process mode only)
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
+
+# AI execution mode: inprocess (default) or agent (external webhook + callback)
+DATAROOM_AI_MODE = os.getenv("DATAROOM_AI_MODE", "inprocess").strip().lower()
+DATAROOM_AGENT_WEBHOOK_URL = os.getenv("DATAROOM_AGENT_WEBHOOK_URL", "").strip()
+DATAROOM_AGENT_WEBHOOK_SECRET = os.getenv("DATAROOM_AGENT_WEBHOOK_SECRET", "").strip()
+DATAROOM_CALLBACK_TOKEN = os.getenv("DATAROOM_CALLBACK_TOKEN", "").strip()
+DATAROOM_AGENT_TIMEOUT_MINUTES = int(os.getenv("DATAROOM_AGENT_TIMEOUT_MINUTES", "120"))
+DATAROOM_PUBLIC_BASE_URL = os.getenv(
+    "DATAROOM_PUBLIC_BASE_URL", "https://apps.cleantechhub.net"
+).strip()
+DATAROOM_SHARE_WITH_EMAIL = os.getenv("DATAROOM_SHARE_WITH_EMAIL", "").strip()
 
 # HTTP app
 APP_HOST = os.getenv("APP_HOST", "127.0.0.1")
@@ -45,6 +56,7 @@ APPLICATION_ROOT = _root
 # Redis / RQ
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 RQ_QUEUE_NAME = os.getenv("RQ_QUEUE_NAME", "cth-scans")
+AGENT_PENDING_JOBS_KEY = os.getenv("AGENT_PENDING_JOBS_KEY", "cth:agent:pending_jobs")
 
 # Submission notifications (plain SMTP — no Resend)
 NOTIFY_EMAIL = os.getenv("NOTIFY_EMAIL", "gideon.blaauw@cleantechhub.net")

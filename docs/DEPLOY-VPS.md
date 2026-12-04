@@ -31,19 +31,68 @@ cp .env.production.example .env
 # Edit .env — set values documented in README / Infisical
 ```
 
-Required for live scans:
+Required for all deployments:
 
 | Variable | Notes |
 |----------|--------|
-| `ANTHROPIC_API_KEY` | LLM scoring |
-| `GOOGLE_APPLICATION_CREDENTIALS` | Path inside container, e.g. `/secrets/google-sa.json` |
-| `DRIVE_REPORTS_FOLDER_ID` | Shared reports Drive folder |
 | `REDIS_URL` | `redis://redis:6379/0` in compose |
 | `APPLICATION_ROOT` | `/dataroom` (must match Caddy path) |
 | `PORT` | `8095` (must match Caddy `reverse_proxy` and compose bind) |
-| `MAX_UPLOAD_BYTES` | Optional; default `1048576` (1 MB form body limit) |
+| `MAX_UPLOAD_BYTES` | Optional; default `1048576` (1 MB form / callback body limit) |
 
-**Google service account (required for live scans):**
+### In-process mode (`DATAROOM_AI_MODE=inprocess`, default)
+
+| Variable | Notes |
+|----------|--------|
+| `ANTHROPIC_API_KEY` | LLM scoring on the worker |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Path inside container, e.g. `/secrets/google-sa.json` |
+| `DRIVE_REPORTS_FOLDER_ID` | Shared reports Drive folder |
+
+### Agent mode (`DATAROOM_AI_MODE=agent`)
+
+No `ANTHROPIC_API_KEY` or Google service account on the VPS worker. The worker POSTs each submission to a Cursor/Grok agent webhook; the agent crawls Drive, scores, uploads the report, and POSTs results back.
+
+| Variable | Notes |
+|----------|--------|
+| `DATAROOM_AGENT_WEBHOOK_URL` | Receiving automation webhook URL |
+| `DATAROOM_AGENT_WEBHOOK_SECRET` | Bearer token sent on outbound webhook POST |
+| `DATAROOM_CALLBACK_TOKEN` | Bearer token required on inbound `POST …/api/internal/result/<submission_id>` |
+| `DATAROOM_AGENT_TIMEOUT_MINUTES` | Optional; default `120` — fail job if no callback |
+| `DATAROOM_PUBLIC_BASE_URL` | Optional; default `https://apps.cleantechhub.net` (used to build callback URLs) |
+| `DATAROOM_SHARE_WITH_EMAIL` | Optional; shown on the form as an alternate share target (view only) |
+
+**Outbound webhook** (`POST` to `DATAROOM_AGENT_WEBHOOK_URL`, header `Authorization: Bearer <DATAROOM_AGENT_WEBHOOK_SECRET>`, JSON body):
+
+```json
+{
+  "submission_id": "<rq job uuid>",
+  "company": "<company name>",
+  "contact": "<email or name from form>",
+  "drive_url": "<full Drive folder URL>",
+  "callback_url": "https://apps.cleantechhub.net/dataroom/api/internal/result/<submission_id>",
+  "lang": "es | en",
+  "context_notes": "<optional founder context>"
+}
+```
+
+Example receiving webhook (not secret): `https://api2.cursor.sh/automations/webhook/41742e27-ff3d-59bb-9270-9521c3ae967e`
+
+**Inbound callback** (`POST` to `callback_url`, header `Authorization: Bearer <DATAROOM_CALLBACK_TOKEN>`, max body 1 MB):
+
+```json
+{
+  "submission_id": "<same uuid>",
+  "status": "completed",
+  "report_url": "https://drive.google.com/drive/folders/...",
+  "result": { }
+}
+```
+
+`result` must match `SCORING_OUTPUT_SCHEMA` in `scanner/score.py` (8 pillars, `company`, `overall`, etc.). On `status: "failed"`, include `"error": "human-readable reason"` (no `result` required). Repeat callbacks for an already-finished job return HTTP 200 without duplicate notifications.
+
+The worker returns immediately after a successful webhook (job `agent_state=awaiting_agent` in RQ meta). Timeouts are enforced without blocking workers: the status page and callback run a pending-job sweep; optionally enqueue `app.tasks.sweep_agent_timeout_jobs` on a cron/RQ scheduler interval (e.g. every 15 minutes).
+
+**Google service account (in-process mode only):**
 
 1. Create or reuse a Google Cloud service account with **Drive API** enabled.
 2. Download the JSON key; store only on the VPS (e.g. `secrets/google-sa.json`).

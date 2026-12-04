@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 from flask import Flask, redirect, render_template_string, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -17,6 +18,17 @@ from rq import Queue
 from rq.job import Job
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from app.agent import (
+    agent_error_message,
+    agent_result_summary,
+    agent_status_for_display,
+    agent_env_configured,
+    apply_agent_timeout_for_job,
+    is_agent_mode,
+    process_agent_callback,
+    sweep_agent_timeouts,
+    verify_callback_auth,
+)
 from app.wsgi import ScriptNameMiddleware
 from scanner import config as scanner_config
 from scanner.config import APP_HOST, APP_PORT, REDIS_URL, RQ_QUEUE_NAME
@@ -75,6 +87,12 @@ FORM_HTML = """<!DOCTYPE html>
       margin-bottom: 16px; padding: 12px 14px; border-radius: 8px;
       background: #FEE2E2; color: #991B1B; font-size: 0.9rem;
     }
+    .share-hint {
+      margin-bottom: 16px; padding: 12px 14px; border-radius: 8px;
+      background: #fff; border: 1px solid var(--border); font-size: 0.85rem;
+      color: #4a5568;
+    }
+    .share-hint h2 { font-size: 0.9rem; margin-bottom: 8px; color: var(--cth-dark); }
     footer { margin-top: 40px; text-align: center; font-size: 0.75rem; color: #a0aec0; }
   </style>
 </head>
@@ -85,6 +103,10 @@ FORM_HTML = """<!DOCTYPE html>
 
     {% if form_error %}
     <div class="form-error" role="alert">{{ form_error }}</div>
+    {% endif %}
+
+    {% if drive_share_hint %}
+    <div class="share-hint" role="note">{{ drive_share_hint|safe }}</div>
     {% endif %}
 
     <form method="POST" action="{{ url_for('submit_scan') }}">
@@ -165,6 +187,46 @@ def _format_job_error(exc_info: str | None, meta: dict) -> str:
     return lines[-1] if lines else "Scan failed"
 
 
+def _drive_share_hint_html() -> str | None:
+    if not is_agent_mode():
+        return None
+    share_email = scanner_config.DATAROOM_SHARE_WITH_EMAIL
+    email_line_es = ""
+    email_line_en = ""
+    if share_email:
+        email_line_es = (
+            f"<p>Alternativamente, comparte la carpeta con "
+            f"<strong>{share_email}</strong> (solo lectura).</p>"
+        )
+        email_line_en = (
+            f"<p>Alternatively, share the folder with "
+            f"<strong>{share_email}</strong> (view only).</p>"
+        )
+    return (
+        "<h2>Acceso a Google Drive / Google Drive access</h2>"
+        "<p><strong>ES:</strong> Comparte la carpeta del data room como "
+        "&laquo;Cualquier persona con el enlace puede ver&raquo;.</p>"
+        f"{email_line_es}"
+        "<p><strong>EN:</strong> Share your data room folder as "
+        "&laquo;Anyone with the link can view&raquo;.</p>"
+        f"{email_line_en}"
+    )
+
+
+def _inprocess_ai_ready() -> bool:
+    if not scanner_config.ANTHROPIC_API_KEY:
+        return False
+    creds = scanner_config.GOOGLE_APPLICATION_CREDENTIALS
+    if not creds:
+        return False
+    return Path(creds).is_file()
+
+
+def _agent_job_timeout_spec() -> str:
+    """Worker only dispatches webhook — short RQ timeout is enough."""
+    return "10m"
+
+
 def _apply_proxy_and_prefix_middleware(app: Flask, application_root: str) -> None:
     """Trust X-Forwarded-* from Caddy; honor APPLICATION_ROOT / SCRIPT_NAME."""
     app.wsgi_app = ScriptNameMiddleware(app.wsgi_app, application_root)
@@ -206,7 +268,9 @@ def create_app() -> Flask:
 
     @app.route("/", methods=["GET"])
     def index():
-        return render_template_string(FORM_HTML)
+        return render_template_string(
+            FORM_HTML, drive_share_hint=_drive_share_hint_html()
+        )
 
     @app.route("/scan", methods=["POST"])
     def submit_scan():
@@ -241,13 +305,17 @@ def create_app() -> Flask:
         from app.tasks import run_scan_job
 
         job_id = str(uuid.uuid4())
+        job_timeout = (
+            _agent_job_timeout_spec() if is_agent_mode() else "30m"
+        )
         job = queue.enqueue(
             run_scan_job,
             drive_url,
             company_name,
             lang,
             context_notes,
-            job_timeout="30m",
+            contact,
+            job_timeout=job_timeout,
             result_ttl=86400,
             job_id=job_id,
         )
@@ -270,19 +338,27 @@ def create_app() -> Flask:
                 FORM_HTML, job_id=job_id, status="failed", error="Job not found"
             )
 
-        status = _job_status_label(job.get_status())
-        result = None
-        error = None
+        sweep_agent_timeouts(redis_conn)
+        apply_agent_timeout_for_job(job, redis_conn)
+        job.refresh()
 
-        if job.is_finished:
-            result = job.result
-            if isinstance(result, dict):
-                result = result.get("summary", str(result))
-        elif job.is_failed:
-            error = _format_job_error(
-                str(job.exc_info) if job.exc_info else None,
-                job.meta or {},
-            )
+        agent_ui = agent_status_for_display(job)
+        status = agent_ui or _job_status_label(job.get_status())
+        result = agent_result_summary(job)
+        error = agent_error_message(job)
+
+        if result is None and error is None:
+            if job.is_finished and not agent_ui:
+                rq_result = job.result
+                if isinstance(rq_result, dict):
+                    result = rq_result.get("summary", str(rq_result))
+                elif rq_result is not None:
+                    result = str(rq_result)
+            elif job.is_failed:
+                error = _format_job_error(
+                    str(job.exc_info) if job.exc_info else None,
+                    job.meta or {},
+                )
 
         return render_template_string(
             FORM_HTML, job_id=job_id, status=status, result=result, error=error
@@ -295,7 +371,55 @@ def create_app() -> Flask:
             redis_ok = True
         except Exception:
             redis_ok = False
-        return {"status": "ok" if redis_ok else "degraded", "redis": redis_ok}
+        ai_mode = "agent" if is_agent_mode() else "inprocess"
+        ai_ready = (
+            agent_env_configured()
+            if is_agent_mode()
+            else _inprocess_ai_ready()
+        )
+        ok = redis_ok and ai_ready
+        return {
+            "status": "ok" if ok else "degraded",
+            "redis": redis_ok,
+            "ai_mode": ai_mode,
+            "ai_ready": ai_ready,
+        }
+
+    @app.route("/api/internal/result/<submission_id>", methods=["POST"])
+    def agent_result_callback(submission_id: str):
+        if not verify_callback_auth(request.headers.get("Authorization")):
+            return {"error": "unauthorized"}, 401
+
+        if not request.is_json:
+            return {"error": "expected application/json"}, 400
+
+        body = request.get_json(silent=True)
+        if body is None:
+            return {"error": "invalid json"}, 400
+
+        try:
+            job = Job.fetch(submission_id, connection=redis_conn)
+        except Exception:
+            return {"error": "job not found"}, 404
+
+        submission = (job.meta or {}).get("submission") or {}
+        from app.notify import notify_job_failed, notify_job_finished
+
+        try:
+            status_code, payload = process_agent_callback(
+                job,
+                body,
+                submission_id=submission_id,
+                lang=submission.get("lang", "es"),
+                company_name=submission.get("company_name", "Company"),
+                drive_url=submission.get("drive_url", ""),
+                redis_conn=redis_conn,
+                notify_complete=notify_job_finished,
+                notify_failed=notify_job_failed,
+            )
+            return payload, status_code
+        except ValueError as exc:
+            return {"error": str(exc)}, 400
 
     _apply_proxy_and_prefix_middleware(app, application_root)
     return app

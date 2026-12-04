@@ -22,16 +22,21 @@ def mock_redis_queue():
 
 
 @pytest.fixture
-def app_at_root(mock_redis_queue, monkeypatch):
+def app_at_root(mock_redis_queue, monkeypatch, tmp_path):
     monkeypatch.delenv("APPLICATION_ROOT", raising=False)
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     monkeypatch.setenv("MAX_UPLOAD_BYTES", "1024")
 
     import scanner.config as cfg
 
+    sa = tmp_path / "sa.json"
+    sa.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(cfg, "APPLICATION_ROOT", "")
     monkeypatch.setattr(cfg, "REDIS_URL", "redis://localhost:6379/0")
     monkeypatch.setattr(cfg, "MAX_UPLOAD_BYTES", 1024)
+    monkeypatch.setattr(cfg, "DATAROOM_AI_MODE", "inprocess")
+    monkeypatch.setattr(cfg, "ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(cfg, "GOOGLE_APPLICATION_CREDENTIALS", str(sa))
 
     from app.main import create_app
 
