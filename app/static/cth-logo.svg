@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40" role="img" aria-label="CleantechHUB">
+  <rect width="120" height="40" rx="6" fill="#0C498A"/>
+  <circle cx="20" cy="20" r="11" fill="#B2EEFA"/>
+  <path d="M20 12a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z" fill="#0C498A"/>
+  <text x="38" y="25" font-family="Open Sans, Arial, sans-serif" font-size="13" font-weight="700" fill="#ffffff">CTH</text>
+</svg>

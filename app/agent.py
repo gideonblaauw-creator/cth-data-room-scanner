@@ -94,12 +94,22 @@ def _webhook_payload(
     drive_url: str,
     lang: str,
     context_notes: str,
+    full_name: str = "",
+    email: str = "",
+    phone: str = "",
+    source: str = "drive",
+    uploaded_files: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     return {
         "submission_id": submission_id,
         "company": company,
         "contact": contact,
+        "full_name": full_name,
+        "email": email,
+        "phone": phone,
         "drive_url": drive_url,
+        "source": source,
+        "uploaded_files": uploaded_files or [],
         "callback_url": build_callback_url(submission_id),
         "lang": lang,
         "context_notes": context_notes,
@@ -114,6 +124,11 @@ def dispatch_agent_scan(
     drive_url: str,
     lang: str,
     context_notes: str,
+    full_name: str = "",
+    email: str = "",
+    phone: str = "",
+    source: str = "drive",
+    uploaded_files: list[dict[str, Any]] | None = None,
     max_attempts: int = 3,
 ) -> None:
     """Build payload and POST to agent webhook with exponential backoff."""
@@ -124,6 +139,11 @@ def dispatch_agent_scan(
         drive_url=drive_url,
         lang=lang,
         context_notes=context_notes,
+        full_name=full_name,
+        email=email,
+        phone=phone,
+        source=source,
+        uploaded_files=uploaded_files,
     )
     post_agent_webhook(payload, max_attempts=max_attempts)
 
@@ -444,7 +464,13 @@ def process_agent_callback(
         )
         return 200, {"status": "ok"}
 
-    folder_id = extract_folder_id(drive_url)
+    submission_meta = (job.meta or {}).get("submission") or {}
+    if drive_url:
+        folder_id = extract_folder_id(drive_url)
+    else:
+        folder_id = str(
+            submission_meta.get("upload_folder_id") or f"upload:{submission_id}"
+        )
     scan_date = (result or {}).get("company", {}).get("scan_date")
     scan_date = scan_date or date.today().isoformat()
     scoring = _normalize_scoring(
@@ -454,13 +480,19 @@ def process_agent_callback(
         scan_date,
         folder_id,
     )
-    submission_meta = (job.meta or {}).get("submission") or {}
+    founder_email = (
+        str(submission_meta.get("email") or "").strip()
+        or str(submission_meta.get("contact") or "").strip()
+        or None
+    )
+    if founder_email and "@" not in founder_email:
+        founder_email = None
     payload = finalize_agent_success(
         job,
         scoring=scoring,
         report_url=report_url or "",
         lang=lang,
-        founder_email=str(submission_meta.get("contact") or "") or None,
+        founder_email=founder_email,
         redis_conn=redis_conn,
     )
     notify_complete(

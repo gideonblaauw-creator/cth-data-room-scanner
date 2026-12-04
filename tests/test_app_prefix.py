@@ -100,6 +100,10 @@ class TestDataroomPrefix:
             data={
                 "drive_url": "https://drive.google.com/drive/folders/abcdefghij",
                 "company_name": "Fixture Co",
+                "full_name": "Fixture User",
+                "email": "user@fixture.test",
+                "phone": "+57 300 111 2222",
+                "source_mode": "drive",
             },
             follow_redirects=False,
         )

@@ -79,8 +79,18 @@ SMTP_STARTTLS = os.getenv("SMTP_STARTTLS", "true").lower() in (
     "on",
 )
 
-# HTTP body size limit (Flask MAX_CONTENT_LENGTH)
-MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(1024 * 1024)))
+# HTTP body size limit (Flask MAX_CONTENT_LENGTH — multipart form + files)
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)))
+
+# Per-job dataroom file uploads (alternative to Drive folder link)
+UPLOAD_DATA_DIR = Path(
+    os.getenv("UPLOAD_DATA_DIR", str(OUTPUT_DIR / "uploads"))
+)
+MAX_UPLOAD_FILE_BYTES = int(
+    os.getenv("MAX_UPLOAD_FILE_BYTES", str(25 * 1024 * 1024))
+)
+UPLOAD_URL_TTL_SECONDS = int(os.getenv("UPLOAD_URL_TTL_SECONDS", str(7 * 24 * 3600)))
+UPLOAD_SIGNING_SECRET = os.getenv("UPLOAD_SIGNING_SECRET", "").strip()
 
 # Seller legal entity (report footer)
 SELLER_LEGAL_NAME = os.getenv(

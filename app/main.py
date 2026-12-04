@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Flask, redirect, render_template_string, request, url_for
+from flask import Flask, redirect, render_template_string, request, send_file, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 from redis import Redis
 from rq import Queue
@@ -36,6 +36,17 @@ from app.ui import FORM_HTML
 from app.wsgi import ScriptNameMiddleware
 from scanner import config as scanner_config
 from scanner.config import APP_HOST, APP_PORT, REDIS_URL, RQ_QUEUE_NAME
+from app.submission_files import (
+    resolve_stored_path,
+    save_job_uploads,
+    verify_signed_upload,
+)
+from app.validation import (
+    legacy_contact_display,
+    validate_email,
+    validate_full_name,
+    validate_phone,
+)
 from scanner.crawl import parse_drive_folder
 
 logging.basicConfig(level=logging.INFO)
@@ -125,7 +136,7 @@ def _apply_proxy_and_prefix_middleware(app: Flask, application_root: str) -> Non
 
 def create_app() -> Flask:
     application_root = scanner_config.APPLICATION_ROOT
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder="static", static_url_path="/static")
     app.config["MAX_CONTENT_LENGTH"] = scanner_config.MAX_UPLOAD_BYTES
     if application_root:
         app.config["APPLICATION_ROOT"] = application_root
@@ -144,7 +155,8 @@ def create_app() -> Flask:
                 drive_share_hint=_drive_share_hint_html(),
                 form_error=(
                     "La solicitud es demasiado grande (máx. "
-                    f"{scanner_config.MAX_UPLOAD_BYTES // 1024} KB). Reduce el texto del formulario."
+                    f"{scanner_config.MAX_UPLOAD_BYTES // (1024 * 1024)} MB). "
+                    "/ Request too large."
                 ),
             ),
             413,
@@ -152,46 +164,106 @@ def create_app() -> Flask:
 
     @app.route("/", methods=["GET"])
     def index():
+        ui_lang = request.args.get("ui_lang", "es")
+        if ui_lang not in ("es", "en"):
+            ui_lang = "es"
         return render_template_string(
-            FORM_HTML, lang="es", drive_share_hint=_drive_share_hint_html()
+            FORM_HTML,
+            lang="es",
+            ui_lang=ui_lang,
+            drive_share_hint=_drive_share_hint_html(),
         )
 
     @app.route("/scan", methods=["POST"])
     def submit_scan():
         drive_url = request.form.get("drive_url", "").strip()
         company_name = request.form.get("company_name", "").strip()
-        contact = request.form.get("contact", "").strip()
+        legacy_contact = request.form.get("contact", "").strip()
+        full_name = request.form.get("full_name", "").strip()
+        email = request.form.get("email", "").strip()
+        phone = request.form.get("phone", "").strip()
         lang = request.form.get("lang", "es")
+        ui_lang = request.form.get("ui_lang", request.form.get("lang", "es"))
+        if ui_lang not in ("es", "en"):
+            ui_lang = "es"
         context_notes = request.form.get("context_notes", "").strip()
+        source_mode = request.form.get("source_mode", "drive").strip() or "drive"
+
+        if not full_name and not email and legacy_contact:
+            if "@" in legacy_contact:
+                email = legacy_contact
+            else:
+                full_name = legacy_contact
 
         form_ctx = {
             "drive_url": drive_url,
             "company_name": company_name,
-            "contact": contact,
+            "full_name": full_name,
+            "email": email,
+            "phone": phone,
+            "contact": legacy_contact,
             "lang": lang,
+            "ui_lang": ui_lang,
             "context_notes": context_notes,
+            "source_mode": source_mode,
             "drive_share_hint": _drive_share_hint_html(),
         }
 
-        if not drive_url or not company_name:
-            return render_template_string(
-                FORM_HTML,
-                form_error="Indica el enlace de Drive y el nombre de la empresa.",
-                **form_ctx,
+        def render_error(message: str):
+            return render_template_string(FORM_HTML, form_error=message, **form_ctx)
+
+        if not company_name:
+            return render_error(
+                "Indica el nombre de la empresa. / Enter the company name."
             )
 
-        _folder_id, drive_err = parse_drive_folder(drive_url)
-        if drive_err:
-            return render_template_string(
-                FORM_HTML,
-                form_error=drive_err,
-                **form_ctx,
+        for err in (
+            validate_full_name(full_name),
+            validate_email(email),
+            validate_phone(phone),
+        ):
+            if err:
+                return render_error(err)
+
+        uploads = request.files.getlist("dataroom_files")
+        has_files = any(f and f.filename for f in uploads)
+        has_drive = bool(drive_url)
+
+        if has_drive and has_files:
+            return render_error(
+                "Elige solo Drive o solo archivos subidos, no ambos. "
+                "/ Choose either Drive or file upload, not both."
             )
+        if not has_drive and not has_files:
+            return render_error(
+                "Indica un enlace de Drive o sube archivos del data room. "
+                "/ Provide a Drive link or upload data room files."
+            )
+
+        if has_drive:
+            _folder_id, drive_err = parse_drive_folder(drive_url)
+            if drive_err:
+                return render_error(drive_err)
+            source_mode = "drive"
+        else:
+            drive_url = ""
+            source_mode = "upload"
 
         from app.notify import notify_submission
         from app.tasks import run_scan_job
 
         job_id = str(uuid.uuid4())
+        if source_mode == "upload":
+            saved, upload_err = save_job_uploads(job_id, uploads)
+            if upload_err:
+                return render_error(upload_err)
+
+        combined_contact = legacy_contact_display(
+            full_name=full_name,
+            email=email,
+            phone=phone,
+            contact=legacy_contact,
+        )
         job_timeout = (
             _agent_job_timeout_spec() if is_agent_mode() else "30m"
         )
@@ -201,20 +273,44 @@ def create_app() -> Flask:
             company_name,
             lang,
             context_notes,
-            contact,
+            combined_contact,
+            full_name,
+            email,
+            phone,
+            source_mode,
             job_timeout=job_timeout,
             result_ttl=86400,
             job_id=job_id,
         )
-        contact_for_mail = contact or context_notes
         notify_submission(
             company_name=company_name,
-            contact=contact_for_mail,
+            contact=combined_contact,
+            full_name=full_name,
+            email=email,
+            phone=phone,
+            source_mode=source_mode,
             drive_url=drive_url,
             job_id=job.id,
             submitted_at=datetime.now(timezone.utc),
         )
         return redirect(url_for("job_status", job_id=job.id))
+
+    @app.route("/api/internal/uploads/<job_id>/<path:stored_name>", methods=["GET"])
+    def download_signed_upload(job_id: str, stored_name: str):
+        from urllib.parse import unquote
+
+        name = unquote(stored_name)
+        try:
+            exp = int(request.args.get("exp", "0"))
+            sig = request.args.get("sig", "")
+        except ValueError:
+            return {"error": "invalid exp"}, 400
+        if not verify_signed_upload(job_id, name, exp, sig):
+            return {"error": "unauthorized"}, 401
+        path = resolve_stored_path(job_id, name)
+        if path is None:
+            return {"error": "not found"}, 404
+        return send_file(path, as_attachment=False, download_name=name)
 
     @app.route("/status/<job_id>")
     def job_status(job_id: str):

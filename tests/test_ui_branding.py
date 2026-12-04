@@ -43,6 +43,8 @@ def test_form_html_uses_cth_palette():
     assert "Open Sans" in FORM_HTML
     assert "CleantechHUB · Data Room Scanner" in FORM_HTML
     assert "Inspira. Actúa. Transforma." in FORM_HTML
+    assert "cth-logo.svg" in FORM_HTML
+    assert "full_name" in FORM_HTML
     assert "#991B1B" not in FORM_HTML
     assert "#2D6A4F" not in FORM_HTML
 
@@ -61,11 +63,16 @@ def test_validation_preserves_lang_selection(app_under_dataroom):
         data={
             "drive_url": "",
             "company_name": "",
+            "full_name": "",
+            "email": "",
+            "phone": "",
             "lang": "en",
+            "ui_lang": "en",
         },
     )
     assert res.status_code == 200
-    assert 'value="en"' in res.text and "selected" in res.text.split('value="en"')[1][:20]
+    assert 'name="ui_lang" value="en"' in res.text
+    assert '<option value="en" selected>' in res.text
 
 
 def test_unknown_job_returns_404(app_under_dataroom):

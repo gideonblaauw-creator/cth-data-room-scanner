@@ -38,7 +38,10 @@ Required for all deployments:
 | `REDIS_URL` | `redis://redis:6379/0` in compose |
 | `APPLICATION_ROOT` | `/dataroom` (must match Caddy path) |
 | `PORT` | `8095` (must match Caddy `reverse_proxy` and compose bind) |
-| `MAX_UPLOAD_BYTES` | Optional; default `1048576` (1 MB form / callback body limit) |
+| `MAX_UPLOAD_BYTES` | Optional; default `52428800` (50 MB multipart form limit) |
+| `MAX_UPLOAD_FILE_BYTES` | Optional; default `26214400` (25 MB per uploaded file) |
+| `UPLOAD_DATA_DIR` | Optional; default `{OUTPUT_DIR}/uploads` — **mount on web + worker** |
+| `UPLOAD_SIGNING_SECRET` | Optional; HMAC for agent file downloads (defaults to `DATAROOM_CALLBACK_TOKEN`) |
 
 ### In-process mode (`DATAROOM_AI_MODE=inprocess`, default)
 
@@ -72,13 +75,27 @@ After the agent callback (or in-process upload), the worker uses the service acc
 {
   "submission_id": "<rq job uuid>",
   "company": "<company name>",
-  "contact": "<email or name from form>",
-  "drive_url": "<full Drive folder URL>",
+  "full_name": "<required>",
+  "email": "<required>",
+  "phone": "<required>",
+  "contact": "<legacy combined string>",
+  "source": "drive | upload",
+  "drive_url": "<Drive folder URL or empty when upload>",
+  "uploaded_files": [
+    {
+      "name": "deck.pdf",
+      "url": "https://apps.cleantechhub.net/dataroom/api/internal/uploads/<job_id>/deck.pdf?exp=...&sig=...",
+      "mime_type": "application/pdf",
+      "size_bytes": 12345
+    }
+  ],
   "callback_url": "https://apps.cleantechhub.net/dataroom/api/internal/result/<submission_id>",
   "lang": "es | en",
   "context_notes": "<optional founder context>"
 }
 ```
+
+Signed upload URLs use HMAC-SHA256 over `job_id`, filename, and `exp` (see `docs/RUNBOOK.md`).
 
 Example receiving webhook (not secret): `https://api2.cursor.sh/automations/webhook/41742e27-ff3d-59bb-9270-9521c3ae967e`
 
