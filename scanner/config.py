@@ -56,6 +56,7 @@ APPLICATION_ROOT = _root
 # Redis / RQ
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 RQ_QUEUE_NAME = os.getenv("RQ_QUEUE_NAME", "cth-scans")
+AGENT_PENDING_JOBS_KEY = os.getenv("AGENT_PENDING_JOBS_KEY", "cth:agent:pending_jobs")
 
 # Submission notifications (plain SMTP — no Resend)
 NOTIFY_EMAIL = os.getenv("NOTIFY_EMAIL", "gideon.blaauw@cleantechhub.net")

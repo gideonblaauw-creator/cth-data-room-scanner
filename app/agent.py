@@ -11,7 +11,7 @@ import logging
 import time
 import urllib.error
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import date
 from typing import Any, Callable
 
 from rq.job import Job
@@ -33,6 +33,14 @@ PILLAR_IDS = (
     "market",
     "investor_readiness",
 )
+
+AGENT_STATE_AWAITING = "awaiting_agent"
+AGENT_STATE_COMPLETED = "completed"
+AGENT_STATE_FAILED = "failed"
+
+META_AGENT_STATE = "agent_state"
+META_AGENT_RESULT = "agent_result"
+META_AGENT_DISPATCHED_AT = "agent_dispatched_at"
 
 try:
     from rq.job import JobStatus as _JobStatus
@@ -63,6 +71,18 @@ def sanitize_agent_error(message: str) -> str:
     if len(text) > 280:
         return text[:277] + "..."
     return text or "Agent request failed"
+
+
+def _pending_key() -> str:
+    return config.AGENT_PENDING_JOBS_KEY
+
+
+def register_awaiting_job(job_id: str, redis_conn) -> None:
+    redis_conn.sadd(_pending_key(), job_id)
+
+
+def unregister_awaiting_job(job_id: str, redis_conn) -> None:
+    redis_conn.srem(_pending_key(), job_id)
 
 
 def _webhook_payload(
@@ -241,7 +261,7 @@ def agent_timeout_seconds() -> float:
 
 
 def agent_dispatched_at(job: Job) -> float | None:
-    raw = (job.meta or {}).get("agent_dispatched_at")
+    raw = (job.meta or {}).get(META_AGENT_DISPATCHED_AT)
     if raw is None:
         return None
     try:
@@ -250,10 +270,16 @@ def agent_dispatched_at(job: Job) -> float | None:
         return None
 
 
+def is_awaiting_agent(job: Job) -> bool:
+    meta = job.meta or {}
+    return (
+        meta.get(META_AGENT_STATE) == AGENT_STATE_AWAITING
+        and not meta.get("callback_processed")
+    )
+
+
 def is_agent_job_timed_out(job: Job, *, now: float | None = None) -> bool:
-    if not (job.meta or {}).get("agent_pending"):
-        return False
-    if (job.meta or {}).get("callback_processed"):
+    if not is_awaiting_agent(job):
         return False
     dispatched = agent_dispatched_at(job)
     if dispatched is None:
@@ -262,14 +288,25 @@ def is_agent_job_timed_out(job: Job, *, now: float | None = None) -> bool:
     return (now - dispatched) >= agent_timeout_seconds()
 
 
-def mark_agent_job_failed(job: Job, reason: str) -> None:
+def get_agent_result(job: Job) -> dict[str, Any] | None:
+    meta = job.meta or {}
+    stored = meta.get(META_AGENT_RESULT)
+    return stored if isinstance(stored, dict) else None
+
+
+def mark_agent_job_failed(
+    job: Job, reason: str, redis_conn=None, *, job_id: str | None = None
+) -> None:
     job.meta = job.meta or {}
     if job.meta.get("callback_processed"):
         return
-    job.meta["agent_pending"] = False
+    job.meta[META_AGENT_STATE] = AGENT_STATE_FAILED
     job.meta["error"] = sanitize_agent_error(reason)
     job.meta["callback_processed"] = True
     job.save_meta()
+    jid = job_id or job.id
+    if redis_conn is not None and jid:
+        unregister_awaiting_job(jid, redis_conn)
     if _JobStatus is not None:
         try:
             job.set_status(_JobStatus.FAILED)
@@ -277,12 +314,37 @@ def mark_agent_job_failed(job: Job, reason: str) -> None:
             logger.exception("Could not set RQ job status to failed for %s", job.id)
 
 
-def fail_agent_job_timeout(job: Job) -> str:
+def fail_agent_job_timeout(job: Job, redis_conn=None) -> str:
     reason = (
         f"No agent callback received within {config.DATAROOM_AGENT_TIMEOUT_MINUTES} minutes."
     )
-    mark_agent_job_failed(job, reason)
+    mark_agent_job_failed(job, reason, redis_conn)
     return reason
+
+
+def apply_agent_timeout_for_job(job: Job, redis_conn) -> bool:
+    """Mark a single overdue awaiting job failed. Returns True if timed out."""
+    if is_agent_job_timed_out(job):
+        fail_agent_job_timeout(job, redis_conn)
+        return True
+    return False
+
+
+def sweep_agent_timeouts(redis_conn) -> int:
+    """Fail all overdue awaiting-agent jobs. Returns count marked failed."""
+    key = _pending_key()
+    members = redis_conn.smembers(key) or []
+    failed = 0
+    for raw_id in members:
+        job_id = raw_id.decode() if isinstance(raw_id, bytes) else str(raw_id)
+        try:
+            job = Job.fetch(job_id, connection=redis_conn)
+        except Exception:
+            unregister_awaiting_job(job_id, redis_conn)
+            continue
+        if apply_agent_timeout_for_job(job, redis_conn):
+            failed += 1
+    return failed
 
 
 def _build_summary(
@@ -309,6 +371,7 @@ def finalize_agent_success(
     scoring: dict[str, Any],
     report_url: str,
     lang: str,
+    redis_conn=None,
 ) -> dict[str, Any]:
     company_name = scoring.get("company", {}).get("name", "Company")
     html_path, pdf_path = _render_from_scoring(scoring, lang=lang)
@@ -332,16 +395,13 @@ def finalize_agent_success(
         "errors": [],
     }
     job.meta = job.meta or {}
-    job.meta["agent_pending"] = False
+    job.meta[META_AGENT_STATE] = AGENT_STATE_COMPLETED
     job.meta["callback_processed"] = True
     job.meta["report_url"] = report_url
+    job.meta[META_AGENT_RESULT] = payload
     job.save_meta()
-    job.result = payload
-    if _JobStatus is not None:
-        try:
-            job.set_status(_JobStatus.FINISHED)
-        except Exception:
-            logger.exception("Could not set RQ job status to finished for %s", job.id)
+    if redis_conn is not None:
+        unregister_awaiting_job(job.id, redis_conn)
     return payload
 
 
@@ -353,6 +413,7 @@ def process_agent_callback(
     lang: str,
     company_name: str,
     drive_url: str,
+    redis_conn,
     notify_complete: Callable[..., Any],
     notify_failed: Callable[..., Any],
 ) -> tuple[int, dict[str, str]]:
@@ -362,13 +423,13 @@ def process_agent_callback(
         return 200, {"status": "ok", "message": "already processed"}
 
     if is_agent_job_timed_out(job):
-        fail_agent_job_timeout(job)
+        fail_agent_job_timeout(job, redis_conn)
         return 200, {"status": "ok", "message": "already timed out"}
 
     kind, result, report_url, error = validate_callback_body(body, submission_id)
 
     if kind == "failed":
-        mark_agent_job_failed(job, error or "Agent reported failure")
+        mark_agent_job_failed(job, error or "Agent reported failure", redis_conn)
         notify_failed(
             company_name=company_name,
             job_id=submission_id,
@@ -392,6 +453,7 @@ def process_agent_callback(
         scoring=scoring,
         report_url=report_url or "",
         lang=lang,
+        redis_conn=redis_conn,
     )
     notify_complete(
         company_name=company_name,
@@ -404,22 +466,44 @@ def process_agent_callback(
     return 200, {"status": "ok"}
 
 
-def wait_for_agent_callback(job: Job) -> dict[str, Any]:
-    """Poll job meta until callback or timeout (agent worker path)."""
-    deadline = time.time() + agent_timeout_seconds()
-    while time.time() < deadline:
-        job.refresh()
-        if job.meta.get("callback_processed"):
-            if job.meta.get("error"):
-                raise RuntimeError(job.meta["error"])
-            if job.result:
-                return job.result
-            break
-        time.sleep(1.5)
+def mark_job_awaiting_agent(job: Job, redis_conn) -> dict[str, str]:
+    """After successful webhook dispatch — worker returns immediately."""
+    job.meta = job.meta or {}
+    job.meta[META_AGENT_STATE] = AGENT_STATE_AWAITING
+    job.meta[META_AGENT_DISPATCHED_AT] = time.time()
+    job.meta["callback_processed"] = False
+    job.save_meta()
+    register_awaiting_job(job.id, redis_conn)
+    return {"agent_state": AGENT_STATE_AWAITING}
 
-    job.refresh()
-    if is_agent_job_timed_out(job):
-        fail_agent_job_timeout(job)
-        raise RuntimeError(job.meta.get("error", "Agent callback timeout"))
 
-    raise RuntimeError("Agent callback did not produce a result")
+def agent_status_for_display(job: Job) -> str:
+    """UI status label — awaiting jobs show as started, not RQ finished."""
+    meta = job.meta or {}
+    state = meta.get(META_AGENT_STATE)
+    if state == AGENT_STATE_AWAITING and not meta.get("callback_processed"):
+        return "started"
+    if state == AGENT_STATE_COMPLETED or meta.get(META_AGENT_RESULT):
+        return "finished"
+    if state == AGENT_STATE_FAILED or (
+        meta.get("callback_processed") and meta.get("error")
+    ):
+        return "failed"
+    return ""
+
+
+def agent_result_summary(job: Job) -> str | None:
+    stored = get_agent_result(job)
+    if stored:
+        summary = stored.get("summary")
+        return str(summary) if summary is not None else None
+    return None
+
+
+def agent_error_message(job: Job) -> str | None:
+    meta = job.meta or {}
+    if meta.get(META_AGENT_STATE) == AGENT_STATE_FAILED or (
+        meta.get("callback_processed") and meta.get("error")
+    ):
+        return str(meta.get("error") or "Scan failed")
+    return None

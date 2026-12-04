@@ -19,11 +19,14 @@ from rq.job import Job
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.agent import (
+    agent_error_message,
+    agent_result_summary,
+    agent_status_for_display,
     agent_env_configured,
-    fail_agent_job_timeout,
-    is_agent_job_timed_out,
+    apply_agent_timeout_for_job,
     is_agent_mode,
     process_agent_callback,
+    sweep_agent_timeouts,
     verify_callback_auth,
 )
 from app.wsgi import ScriptNameMiddleware
@@ -220,8 +223,8 @@ def _inprocess_ai_ready() -> bool:
 
 
 def _agent_job_timeout_spec() -> str:
-    minutes = scanner_config.DATAROOM_AGENT_TIMEOUT_MINUTES + 15
-    return f"{max(minutes, 30)}m"
+    """Worker only dispatches webhook — short RQ timeout is enough."""
+    return "10m"
 
 
 def _apply_proxy_and_prefix_middleware(app: Flask, application_root: str) -> None:
@@ -335,23 +338,27 @@ def create_app() -> Flask:
                 FORM_HTML, job_id=job_id, status="failed", error="Job not found"
             )
 
-        if is_agent_job_timed_out(job):
-            fail_agent_job_timeout(job)
-            job.refresh()
+        sweep_agent_timeouts(redis_conn)
+        apply_agent_timeout_for_job(job, redis_conn)
+        job.refresh()
 
-        status = _job_status_label(job.get_status())
-        result = None
-        error = None
+        agent_ui = agent_status_for_display(job)
+        status = agent_ui or _job_status_label(job.get_status())
+        result = agent_result_summary(job)
+        error = agent_error_message(job)
 
-        if job.is_finished:
-            result = job.result
-            if isinstance(result, dict):
-                result = result.get("summary", str(result))
-        elif job.is_failed:
-            error = _format_job_error(
-                str(job.exc_info) if job.exc_info else None,
-                job.meta or {},
-            )
+        if result is None and error is None:
+            if job.is_finished and not agent_ui:
+                rq_result = job.result
+                if isinstance(rq_result, dict):
+                    result = rq_result.get("summary", str(rq_result))
+                elif rq_result is not None:
+                    result = str(rq_result)
+            elif job.is_failed:
+                error = _format_job_error(
+                    str(job.exc_info) if job.exc_info else None,
+                    job.meta or {},
+                )
 
         return render_template_string(
             FORM_HTML, job_id=job_id, status=status, result=result, error=error
@@ -406,6 +413,7 @@ def create_app() -> Flask:
                 lang=submission.get("lang", "es"),
                 company_name=submission.get("company_name", "Company"),
                 drive_url=submission.get("drive_url", ""),
+                redis_conn=redis_conn,
                 notify_complete=notify_job_finished,
                 notify_failed=notify_job_failed,
             )

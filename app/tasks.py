@@ -9,15 +9,19 @@ import logging
 import time
 from typing import Any
 
+from redis import Redis
 from rq import get_current_job
 
 from app.agent import (
+    META_AGENT_DISPATCHED_AT,
     dispatch_agent_scan,
     is_agent_mode,
+    mark_agent_job_failed,
+    mark_job_awaiting_agent,
     sanitize_agent_error,
-    wait_for_agent_callback,
 )
 from app.notify import format_worker_error, notify_job_failed, notify_job_finished
+from scanner.config import REDIS_URL
 from scanner.runner import ScanRequest, run_scan
 
 logger = logging.getLogger(__name__)
@@ -84,6 +88,14 @@ def run_scan_job(
         raise
 
 
+def sweep_agent_timeout_jobs() -> int:
+    """RQ-scheduler/cron entrypoint — fail overdue awaiting-agent jobs."""
+    redis_conn = Redis.from_url(REDIS_URL)
+    from app.agent import sweep_agent_timeouts
+
+    return sweep_agent_timeouts(redis_conn)
+
+
 def _run_agent_scan_job(
     job,
     *,
@@ -97,11 +109,12 @@ def _run_agent_scan_job(
     if not job:
         raise RuntimeError("Agent mode requires an active RQ job context")
 
+    redis_conn = Redis.from_url(REDIS_URL)
+
     job.meta = job.meta or {}
     job.meta.update(
         {
-            "agent_pending": True,
-            "agent_dispatched_at": time.time(),
+            META_AGENT_DISPATCHED_AT: time.time(),
             "submission": {
                 "company_name": company_name,
                 "contact": contact,
@@ -123,30 +136,14 @@ def _run_agent_scan_job(
             context_notes=context_notes,
         )
     except Exception as exc:
-        job.meta["agent_pending"] = False
-        job.meta["error"] = sanitize_agent_error(format_worker_error(exc))
-        job.meta["callback_processed"] = True
-        job.save_meta()
+        err_line = sanitize_agent_error(format_worker_error(exc))
+        mark_agent_job_failed(job, err_line, redis_conn, job_id=job_id)
         notify_job_failed(
             company_name=company_name,
             job_id=job_id,
             drive_url=drive_url,
-            error_line=job.meta["error"],
+            error_line=err_line,
         )
-        raise RuntimeError(job.meta["error"]) from exc
+        raise RuntimeError(err_line) from exc
 
-    try:
-        return wait_for_agent_callback(job)
-    except Exception as exc:
-        if not job.meta.get("callback_processed"):
-            job.meta["error"] = sanitize_agent_error(format_worker_error(exc))
-            job.meta["callback_processed"] = True
-            job.meta["agent_pending"] = False
-            job.save_meta()
-            notify_job_failed(
-                company_name=company_name,
-                job_id=job_id,
-                drive_url=drive_url,
-                error_line=job.meta["error"],
-            )
-        raise
+    return mark_job_awaiting_agent(job, redis_conn)

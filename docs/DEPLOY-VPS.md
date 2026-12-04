@@ -90,6 +90,8 @@ Example receiving webhook (not secret): `https://api2.cursor.sh/automations/webh
 
 `result` must match `SCORING_OUTPUT_SCHEMA` in `scanner/score.py` (8 pillars, `company`, `overall`, etc.). On `status: "failed"`, include `"error": "human-readable reason"` (no `result` required). Repeat callbacks for an already-finished job return HTTP 200 without duplicate notifications.
 
+The worker returns immediately after a successful webhook (job `agent_state=awaiting_agent` in RQ meta). Timeouts are enforced without blocking workers: the status page and callback run a pending-job sweep; optionally enqueue `app.tasks.sweep_agent_timeout_jobs` on a cron/RQ scheduler interval (e.g. every 15 minutes).
+
 **Google service account (in-process mode only):**
 
 1. Create or reuse a Google Cloud service account with **Drive API** enabled.

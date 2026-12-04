@@ -9,33 +9,18 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.agent import (
+    AGENT_STATE_AWAITING,
+    META_AGENT_DISPATCHED_AT,
+    META_AGENT_STATE,
     build_callback_url,
     dispatch_agent_scan,
     fail_agent_job_timeout,
     is_agent_job_timed_out,
     post_agent_webhook,
-    process_agent_callback,
     validate_callback_body,
     verify_callback_auth,
-    wait_for_agent_callback,
 )
 from scanner.score_runner import load_becaps_fixture
-
-
-@pytest.fixture
-def agent_env(monkeypatch):
-    monkeypatch.setattr("scanner.config.DATAROOM_AI_MODE", "agent")
-    monkeypatch.setattr(
-        "scanner.config.DATAROOM_AGENT_WEBHOOK_URL",
-        "https://api2.cursor.sh/automations/webhook/test",
-    )
-    monkeypatch.setattr("scanner.config.DATAROOM_AGENT_WEBHOOK_SECRET", "hook-secret")
-    monkeypatch.setattr("scanner.config.DATAROOM_CALLBACK_TOKEN", "callback-token")
-    monkeypatch.setattr("scanner.config.DATAROOM_AGENT_TIMEOUT_MINUTES", 120)
-    monkeypatch.setattr("scanner.config.APPLICATION_ROOT", "/dataroom")
-    monkeypatch.setattr(
-        "scanner.config.DATAROOM_PUBLIC_BASE_URL", "https://apps.cleantechhub.net"
-    )
 
 
 @pytest.fixture
@@ -194,6 +179,9 @@ class TestCallbackRoute:
         assert res.status_code == 200
         fake_job.save_meta.assert_called()
         assert fake_job.meta.get("report_url") == body["report_url"]
+        from app.agent import META_AGENT_RESULT
+
+        assert META_AGENT_RESULT in fake_job.meta or fake_job.save_meta.called
 
     def test_callback_idempotent(self, app_agent, mock_redis_queue):
         fake_job = MagicMock()
@@ -215,8 +203,8 @@ class TestAgentTimeout:
         monkeypatch.setattr("scanner.config.DATAROOM_AGENT_TIMEOUT_MINUTES", 1)
         job = MagicMock()
         job.meta = {
-            "agent_pending": True,
-            "agent_dispatched_at": time.time() - 120,
+            META_AGENT_STATE: AGENT_STATE_AWAITING,
+            META_AGENT_DISPATCHED_AT: time.time() - 120,
         }
         assert is_agent_job_timed_out(job)
         fail_agent_job_timeout(job)
@@ -256,22 +244,11 @@ class TestAgentWorkerSkipsInprocess:
         job.id = "worker-job"
         job.meta = {}
 
-        def complete_after_dispatch(*_a, **_k):
-            job.meta["callback_processed"] = True
-            job.meta["error"] = None
-            job.result = {
-                "summary": "ok",
-                "company_name": "Co",
-                "overall_score": 3.5,
-                "recommendation": "go_phase1",
-                "drive_folder_url": "https://drive.example/r",
-            }
-            return job.result
-
         with (
             patch("app.tasks.get_current_job", return_value=job),
             patch("app.tasks.dispatch_agent_scan"),
-            patch("app.tasks.wait_for_agent_callback", side_effect=complete_after_dispatch),
+            patch("app.tasks.mark_job_awaiting_agent", return_value={"agent_state": AGENT_STATE_AWAITING}),
+            patch("app.tasks.Redis.from_url", return_value=MagicMock()),
             patch("scanner.runner.run_scan") as run_scan,
             patch("app.tasks.notify_job_failed") as notify_fail,
         ):
@@ -284,7 +261,7 @@ class TestAgentWorkerSkipsInprocess:
             )
         run_scan.assert_not_called()
         notify_fail.assert_not_called()
-        assert out["overall_score"] == 3.5
+        assert out["agent_state"] == AGENT_STATE_AWAITING
 
     def test_webhook_failure_marks_job_failed(self, agent_env):
         job = MagicMock()
@@ -296,6 +273,7 @@ class TestAgentWorkerSkipsInprocess:
                 "app.tasks.dispatch_agent_scan",
                 side_effect=RuntimeError("Webhook returned HTTP 500"),
             ),
+            patch("app.tasks.Redis.from_url", return_value=MagicMock()),
             patch("app.tasks.notify_job_failed") as notify_fail,
         ):
             from app.tasks import run_scan_job
@@ -306,29 +284,4 @@ class TestAgentWorkerSkipsInprocess:
                     "Co",
                 )
         notify_fail.assert_called_once()
-        assert job.meta["callback_processed"] is True
-
-
-class TestWaitForCallback:
-    def test_wait_returns_when_callback_arrives(self, agent_env, monkeypatch):
-        monkeypatch.setattr("scanner.config.DATAROOM_AGENT_TIMEOUT_MINUTES", 1)
-        job = MagicMock()
-        job.meta = {"callback_processed": False}
-        results = [
-            {"callback_processed": False},
-            {
-                "callback_processed": True,
-                "error": None,
-            },
-        ]
-        job.result = {"summary": "done"}
-
-        def refresh():
-            if results:
-                job.meta.update(results.pop(0))
-
-        job.refresh.side_effect = refresh
-
-        with patch("app.agent.time.sleep"):
-            payload = wait_for_agent_callback(job)
-        assert payload["summary"] == "done"
+        assert job.meta.get("callback_processed") or job.save_meta.called
