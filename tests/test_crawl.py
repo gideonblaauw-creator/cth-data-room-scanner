@@ -8,6 +8,7 @@ from scanner.crawl import (
     MAX_FILES_TO_READ_FULLY,
     PRIORITY_FILE_KEYWORDS,
     extract_folder_id,
+    parse_drive_folder,
     _priority_score,
     _mime_to_type,
 )
@@ -28,6 +29,12 @@ class TestExtractFolderId:
     def test_invalid_raises(self):
         with pytest.raises(ValueError):
             extract_folder_id("too short")
+
+    def test_parse_drive_folder_friendly_error(self):
+        folder_id, err = parse_drive_folder("bad")
+        assert folder_id is None
+        assert err is not None
+        assert "No reconocemos" in err
 
 
 class TestPriorityScore:

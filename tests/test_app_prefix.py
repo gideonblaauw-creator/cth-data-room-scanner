@@ -88,10 +88,55 @@ class TestDataroomPrefix:
         res = client.post(
             "/dataroom/scan",
             data={
-                "drive_url": "https://drive.google.com/drive/folders/abc",
+                "drive_url": "https://drive.google.com/drive/folders/abcdefghij",
                 "company_name": "Fixture Co",
             },
             follow_redirects=False,
         )
         assert res.status_code == 302
         assert res.headers["Location"].endswith("/dataroom/status/test-job-id")
+
+    def test_failed_job_hides_traceback(self, app_at_root, mock_redis_queue):
+        from unittest.mock import patch
+
+        fake_job = MagicMock()
+        fake_job.get_status.return_value = "failed"
+        fake_job.is_finished = False
+        fake_job.is_failed = True
+        fake_job.exc_info = (
+            "Traceback (most recent call last):\n"
+            '  File "/app/scanner/runner.py", line 72\n'
+            "ValueError: Cannot extract Drive folder ID from: 'bad'\n"
+        )
+        fake_job.meta = {}
+        fake_job.result = None
+
+        with patch("app.main.Job") as job_cls:
+            job_cls.fetch.return_value = fake_job
+            client = app_at_root.test_client()
+            res = client.get("/status/bad-job")
+            assert res.status_code == 200
+            assert "Traceback" not in res.text
+            assert "Cannot extract Drive folder ID" in res.text
+
+    def test_status_badge_uses_rq_job_status_value(self, app_at_root, mock_redis_queue):
+        from unittest.mock import patch
+
+        from rq.job import JobStatus
+
+        fake_job = MagicMock()
+        fake_job.get_status.return_value = JobStatus.FAILED
+        fake_job.is_finished = False
+        fake_job.is_failed = True
+        fake_job.exc_info = "ValueError: boom"
+        fake_job.meta = {}
+        fake_job.result = None
+
+        with patch("app.main.Job") as job_cls:
+            job_cls.fetch.return_value = fake_job
+            client = app_at_root.test_client()
+            res = client.get("/status/rq-enum-job")
+            assert res.status_code == 200
+            assert "badge-failed" in res.text
+            assert "JobStatus.FAILED" not in res.text
+            assert ">failed<" in res.text
