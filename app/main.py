@@ -30,7 +30,6 @@ from app.agent import (
 from app.status_display import (
     agent_status_key,
     build_status_context,
-    sanitize_user_error,
 )
 from app.ui import FORM_HTML
 from app.ui_lang import attach_ui_lang_cookie, lang_toggle_href, resolve_ui_lang
