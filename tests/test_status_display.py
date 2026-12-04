@@ -30,7 +30,8 @@ def test_filter_summary_strips_paths():
 
 
 def test_sanitize_internal_errors():
-    assert "contact CTH" in sanitize_user_error('File "/app/worker.py", line 9')
+    assert "CTH" in sanitize_user_error('File "/app/worker.py", line 9', ui_lang="en")
+    assert "CTH" in sanitize_user_error('File "/app/worker.py", line 9', ui_lang="es")
 
 
 def test_mask_email_and_phone():
@@ -62,6 +63,24 @@ def test_submission_lines_mask_pii():
     assert "@" in joined
 
 
+def test_public_result_lines_localized():
+    from app.status_display import _public_result_lines
+
+    payload = {
+        "company_name": "Acme",
+        "overall_score": 3.5,
+        "recommendation": "go",
+    }
+    en = " ".join(_public_result_lines(payload, ui_lang="en"))
+    es = " ".join(_public_result_lines(payload, ui_lang="es"))
+    assert "Company: Acme" in en
+    assert "Score: 3.5" in en
+    assert "Empresa: Acme" in es
+    assert "Puntuación: 3.5" in es
+    assert "Company:" not in es
+    assert "Empresa:" not in en
+
+
 def test_build_status_context_report_link():
     job = MagicMock()
     job.meta = {
@@ -80,8 +99,39 @@ def test_build_status_context_report_link():
         result_text=None,
         error_text=None,
         rq_result=None,
+        ui_lang="en",
     )
     assert ctx["status_label"] == "Report ready"
     assert ctx["report_link"] == "https://docs.google.com/document/d/doc1/edit"
     assert ctx["status_css"] == "finished"
-    assert any("Acme" in line for line in ctx["result_lines"])
+    assert any("Company: Acme" in line for line in ctx["result_lines"])
+
+
+def test_build_status_context_spanish_result_labels():
+    job = MagicMock()
+    job.meta = {
+        META_AGENT_STATE: AGENT_STATE_COMPLETED,
+        META_AGENT_RESULT: {
+            "company_name": "Acme",
+            "overall_score": 4.0,
+            "recommendation": "go",
+        },
+        "submission": {
+            "full_name": "Ada",
+            "email": "a@b.co",
+            "phone": "+573001234567",
+            "source_mode": "drive",
+        },
+    }
+    ctx = build_status_context(
+        job,
+        status_key="finished",
+        result_text=None,
+        error_text=None,
+        ui_lang="es",
+    )
+    joined = " ".join(ctx["result_lines"])
+    assert "Empresa:" in joined
+    assert "Contacto:" in joined
+    assert "Origen: Google Drive" in joined
+    assert "Company:" not in joined

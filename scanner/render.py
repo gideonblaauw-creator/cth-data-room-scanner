@@ -4,11 +4,21 @@ Takes the scoring JSON and injects values into the report HTML template.
 Uses Python string formatting (no external template engine needed).
 """
 
+import base64
 import re
 from datetime import date, datetime
 from pathlib import Path
 
-from scanner.config import SELLER_LEGAL_NAME, TEMPLATES_DIR
+from scanner.config import REPO_ROOT, SELLER_LEGAL_NAME, TEMPLATES_DIR
+
+
+def _report_logo_img_tag() -> str:
+    logo_path = REPO_ROOT / "app" / "static" / "cth-logo-white.png"
+    data = base64.b64encode(logo_path.read_bytes()).decode("ascii")
+    return (
+        f'<img class="header-logo-img" src="data:image/png;base64,{data}" '
+        'width="136" height="42" alt="CleantechHUB">'
+    )
 
 
 def render_report(scoring: dict, lang: str = "es") -> str:
@@ -39,6 +49,7 @@ def render_report(scoring: dict, lang: str = "es") -> str:
         "{{verdict_body}}":       overall["verdict_body"],
         "{{overall_score_pct}}":  str(int(overall["score"] / 5.0 * 100)),
         "{{seller_legal_name}}":  SELLER_LEGAL_NAME,
+        "{{header_logo_html}}":   _report_logo_img_tag(),
     }
 
     # ── Key metrics (5 cards) ─────────────────────────────────────────────────

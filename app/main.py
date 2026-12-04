@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Flask, redirect, render_template_string, request, send_file, url_for
+from flask import Flask, make_response, redirect, render_template_string, request, send_file, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 from redis import Redis
 from rq import Queue
@@ -30,9 +30,9 @@ from app.agent import (
 from app.status_display import (
     agent_status_key,
     build_status_context,
-    sanitize_user_error,
 )
 from app.ui import FORM_HTML
+from app.ui_lang import attach_ui_lang_cookie, lang_toggle_href, resolve_ui_lang
 from app.wsgi import ScriptNameMiddleware
 from scanner import config as scanner_config
 from scanner.config import APP_HOST, APP_PORT, REDIS_URL, RQ_QUEUE_NAME
@@ -122,6 +122,27 @@ def _agent_job_timeout_spec() -> str:
     return "10m"
 
 
+def _lang_toggle_urls(endpoint: str, **kwargs: str) -> dict[str, str]:
+    return {
+        "lang_href_es": lang_toggle_href(endpoint, "es", **kwargs),
+        "lang_href_en": lang_toggle_href(endpoint, "en", **kwargs),
+    }
+
+
+def _render_form(**kwargs):
+    ui_lang = kwargs.get("ui_lang") or resolve_ui_lang(request)
+    if ui_lang not in ("es", "en"):
+        ui_lang = "es"
+    kwargs["ui_lang"] = ui_lang
+    job_id = kwargs.get("job_id")
+    if job_id:
+        kwargs.update(_lang_toggle_urls("job_status", job_id=job_id))
+    else:
+        kwargs.update(_lang_toggle_urls("index"))
+    resp = make_response(render_template_string(FORM_HTML, **kwargs))
+    return attach_ui_lang_cookie(resp, ui_lang)
+
+
 def _apply_proxy_and_prefix_middleware(app: Flask, application_root: str) -> None:
     """Trust X-Forwarded-* from Caddy; honor APPLICATION_ROOT / SCRIPT_NAME."""
     app.wsgi_app = ScriptNameMiddleware(app.wsgi_app, application_root)
@@ -151,10 +172,11 @@ def create_app() -> Flask:
 
     @app.errorhandler(RequestEntityTooLarge)
     def handle_request_too_large(_exc: RequestEntityTooLarge):
+        ui_lang = resolve_ui_lang(request)
         return (
-            render_template_string(
-                FORM_HTML,
+            _render_form(
                 lang="es",
+                ui_lang=ui_lang,
                 drive_share_hint=_drive_share_hint_html(),
                 form_error=(
                     "La solicitud es demasiado grande (máx. "
@@ -167,11 +189,8 @@ def create_app() -> Flask:
 
     @app.route("/", methods=["GET"])
     def index():
-        ui_lang = request.args.get("ui_lang", "es")
-        if ui_lang not in ("es", "en"):
-            ui_lang = "es"
-        return render_template_string(
-            FORM_HTML,
+        ui_lang = resolve_ui_lang(request)
+        return _render_form(
             lang="es",
             ui_lang=ui_lang,
             drive_share_hint=_drive_share_hint_html(),
@@ -213,7 +232,7 @@ def create_app() -> Flask:
         }
 
         def render_error(message: str):
-            return render_template_string(FORM_HTML, form_error=message, **form_ctx)
+            return _render_form(form_error=message, **form_ctx)
 
         if not company_name:
             return render_error(
@@ -312,7 +331,8 @@ def create_app() -> Flask:
             job_id=job.id,
             submitted_at=datetime.now(timezone.utc),
         )
-        return redirect(url_for("job_status", job_id=job.id))
+        resp = redirect(url_for("job_status", job_id=job.id))
+        return attach_ui_lang_cookie(resp, ui_lang)
 
     @app.route("/api/internal/uploads/<job_id>/<path:stored_name>", methods=["GET"])
     def download_signed_upload(job_id: str, stored_name: str):
@@ -333,21 +353,31 @@ def create_app() -> Flask:
 
     @app.route("/status/<job_id>")
     def job_status(job_id: str):
+        ui_lang = resolve_ui_lang(request)
         try:
             job = Job.fetch(job_id, connection=redis_conn)
         except Exception:
+            not_found = (
+                "Job no encontrado."
+                if ui_lang == "es"
+                else "Job not found."
+            )
             return (
-                render_template_string(
-                    FORM_HTML,
+                _render_form(
+                    ui_lang=ui_lang,
                     job_id=job_id,
                     drive_share_hint=_drive_share_hint_html(),
                     status="failed",
-                    status_label="Could not complete",
+                    status_label=(
+                        "No se pudo completar"
+                        if ui_lang == "es"
+                        else "Could not complete"
+                    ),
                     status_css="failed",
                     report_link=None,
                     result_lines=[],
                     share_note=None,
-                    error="Job not found",
+                    error=not_found,
                 ),
                 404,
             )
@@ -367,9 +397,6 @@ def create_app() -> Flask:
                 str(job.exc_info) if job.exc_info else None,
                 job.meta or {},
             )
-        if error:
-            error = sanitize_user_error(error)
-
         if isinstance(rq_result, dict):
             result_text = rq_result.get("summary")
 
@@ -379,10 +406,11 @@ def create_app() -> Flask:
             result_text=result_text,
             error_text=error,
             rq_result=rq_result,
+            ui_lang=ui_lang,
         )
 
-        return render_template_string(
-            FORM_HTML,
+        return _render_form(
+            ui_lang=ui_lang,
             job_id=job_id,
             drive_share_hint=_drive_share_hint_html(),
             **ctx,

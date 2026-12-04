@@ -183,5 +183,5 @@ class TestAgentFakeredisIntegration:
 
         assert res.status_code == 200
         assert "badge-finished" in res.text
-        assert "Report ready" in res.text
-        assert "Open your report" in res.text
+        assert "Informe listo" in res.text
+        assert "Abrir informe" in res.text
