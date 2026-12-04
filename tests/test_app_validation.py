@@ -52,6 +52,10 @@ class TestDriveUrlValidation:
             data={
                 "drive_url": "https://example.com/not-drive",
                 "company_name": "Fixture Co",
+                "full_name": "Test User",
+                "email": "test@fixture.test",
+                "phone": "+57 300 000 0000",
+                "source_mode": "drive",
             },
         )
         assert res.status_code == 200
@@ -71,7 +75,10 @@ class TestDriveUrlValidation:
                 data={
                     "drive_url": "https://drive.google.com/drive/folders/abcdefghij",
                     "company_name": "Fixture Co",
-                    "contact": "founder@test.com",
+                    "full_name": "Founder Test",
+                    "email": "founder@test.com",
+                    "phone": "+31 6 12345678",
+                    "source_mode": "drive",
                 },
                 follow_redirects=False,
             )
@@ -87,6 +94,10 @@ class TestMaxContentLength:
             data={
                 "drive_url": "https://drive.google.com/drive/folders/abcdefghij",
                 "company_name": "Co",
+                "full_name": "Test User",
+                "email": "test@fixture.test",
+                "phone": "+57 300 000 0000",
+                "source_mode": "drive",
                 "context_notes": "x" * 2048,
             },
         )

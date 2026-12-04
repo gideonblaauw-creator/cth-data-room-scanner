@@ -34,8 +34,19 @@ FORM_HTML = """<!DOCTYPE html>
     .site-header {
       background: var(--cth-deep-blue);
       color: var(--cth-white);
-      padding: 18px 20px;
+      padding: 14px 20px;
       text-align: center;
+    }
+    .site-header .logo-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .site-header img.cth-logo {
+      height: 36px;
+      width: auto;
     }
     .site-header .brand {
       font-family: "PT Sans", "Open Sans", sans-serif;
@@ -43,6 +54,42 @@ FORM_HTML = """<!DOCTYPE html>
       font-weight: 700;
       letter-spacing: 0.02em;
     }
+    .lang-toggle {
+      margin-bottom: 18px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      font-size: 0.85rem;
+    }
+    .lang-toggle a {
+      color: var(--cth-deep-blue);
+      font-weight: 700;
+      text-decoration: none;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 2px solid transparent;
+    }
+    .lang-toggle a.active {
+      border-color: var(--cth-deep-blue);
+      background: var(--cth-white);
+    }
+    .source-tabs { display: flex; gap: 10px; margin-bottom: 14px; }
+    .source-tabs label {
+      flex: 1;
+      margin: 0;
+      padding: 10px;
+      border-radius: 8px;
+      border: 2px solid var(--cth-sky-blue);
+      background: var(--cth-white);
+      cursor: pointer;
+      text-align: center;
+      font-size: 0.85rem;
+    }
+    .source-tabs input { display: none; }
+    .source-tabs input:checked + span { font-weight: 700; }
+    .source-panel { display: none; }
+    .source-panel.active { display: block; }
+    .field-hint { font-size: 0.78rem; font-weight: 400; color: var(--cth-forest-green); margin: -10px 0 12px; }
     .page { max-width: 600px; margin: 0 auto; padding: 28px 20px 40px; }
     h1.page-title {
       font-size: 1.35rem;
@@ -159,11 +206,14 @@ FORM_HTML = """<!DOCTYPE html>
 </head>
 <body>
   <header class="site-header">
-    <p class="brand">CleantechHUB · Data Room Scanner</p>
+    <div class="logo-row">
+      <img class="cth-logo" src="{{ url_for('static', filename='cth-logo.svg') }}" width="108" height="36" alt="CleantechHUB">
+      <p class="brand">CleantechHUB · Data Room Scanner</p>
+    </div>
   </header>
   <main class="page">
-    <h1 class="page-title">Informe de due diligence</h1>
-    <p class="subtitle">Escaneo automatizado del data room — HTML + PDF</p>
+    <h1 class="page-title">{% if ui_lang == 'en' %}Due diligence report{% else %}Informe de due diligence{% endif %}</h1>
+    <p class="subtitle">{% if ui_lang == 'en' %}Automated data room scan — HTML + PDF{% else %}Escaneo automatizado del data room — HTML + PDF{% endif %}</p>
 
     {% if form_error %}
     <div class="form-error" role="alert">{{ form_error }}</div>
@@ -174,33 +224,183 @@ FORM_HTML = """<!DOCTYPE html>
     {% endif %}
 
     {% if not job_id %}
-    <form method="POST" action="{{ url_for('submit_scan') }}" novalidate>
-      <label for="drive_url">Enlace carpeta Google Drive</label>
-      <input type="url" id="drive_url" name="drive_url" required
-        placeholder="https://drive.google.com/drive/folders/..."
-        value="{{ drive_url or '' }}">
+    <div class="lang-toggle" role="navigation" aria-label="UI language">
+      <span>{% if ui_lang == 'en' %}Form language{% else %}Idioma del formulario{% endif %}:</span>
+      <a href="{{ url_for('index', ui_lang='es') }}" class="{% if (ui_lang or 'es') == 'es' %}active{% endif %}">ES</a>
+      <a href="{{ url_for('index', ui_lang='en') }}" class="{% if ui_lang == 'en' %}active{% endif %}">EN</a>
+    </div>
+    <form method="POST" action="{{ url_for('submit_scan') }}" enctype="multipart/form-data" id="scan-form">
+      <input type="hidden" name="ui_lang" value="{{ ui_lang or 'es' }}">
+      <input type="hidden" name="source_mode" id="source_mode" value="{{ source_mode or 'drive' }}">
 
-      <label for="company_name">Nombre de la empresa</label>
-      <input type="text" id="company_name" name="company_name" required
+      <label for="company_name">{% if ui_lang == 'en' %}Company name{% else %}Nombre de la empresa{% endif %} *</label>
+      <input type="text" id="company_name" name="company_name" required autocomplete="organization"
         value="{{ company_name or '' }}">
 
-      <label for="contact">Contacto (email o nombre)</label>
-      <input type="text" id="contact" name="contact"
-        placeholder="founder@empresa.com"
-        value="{{ contact or '' }}">
+      <label for="full_name">{% if ui_lang == 'en' %}Full name{% else %}Nombre completo{% endif %} *</label>
+      <input type="text" id="full_name" name="full_name" required autocomplete="name"
+        value="{{ full_name or '' }}">
 
-      <label for="lang">Idioma del informe</label>
+      <label for="email">{% if ui_lang == 'en' %}Email{% else %}Correo electrónico{% endif %} *</label>
+      <input type="email" id="email" name="email" required autocomplete="email"
+        placeholder="founder@company.com"
+        value="{{ email or '' }}">
+
+      <label for="phone">{% if ui_lang == 'en' %}Phone{% else %}Teléfono{% endif %} *</label>
+      <input type="tel" id="phone" name="phone" required autocomplete="tel"
+        placeholder="+57 300 000 0000"
+        pattern="^\+[0-9 ()-]{8,20}$"
+        value="{{ phone or '' }}">
+      <p class="field-hint">{% if ui_lang == 'en' %}E.164 international format (e.g. +57 300 000 0000){% else %}Formato E.164 internacional (ej. +57 300 000 0000){% endif %}</p>
+
+      <fieldset style="border:none;padding:0;margin:0 0 8px;">
+        <legend style="font-weight:700;font-size:0.85rem;margin-bottom:8px;color:var(--cth-deep-blue);">
+          {% if ui_lang == 'en' %}Data room source{% else %}Origen del data room{% endif %} *
+        </legend>
+        <div class="source-tabs">
+          <label>
+            <input type="radio" name="source_pick" value="drive" {% if (source_mode or 'drive') == 'drive' %}checked{% endif %}>
+            <span>{% if ui_lang == 'en' %}Google Drive link{% else %}Enlace Google Drive{% endif %}</span>
+          </label>
+          <label>
+            <input type="radio" name="source_pick" value="upload" {% if source_mode == 'upload' %}checked{% endif %}>
+            <span>{% if ui_lang == 'en' %}Upload files{% else %}Subir archivos{% endif %}</span>
+          </label>
+        </div>
+        <div id="panel-drive" class="source-panel {% if (source_mode or 'drive') == 'drive' %}active{% endif %}">
+          <label for="drive_url">{% if ui_lang == 'en' %}Google Drive folder link{% else %}Enlace carpeta Google Drive{% endif %}</label>
+          <input type="url" id="drive_url" name="drive_url"
+            placeholder="https://drive.google.com/drive/folders/..."
+            value="{{ drive_url or '' }}">
+        </div>
+        <div id="panel-upload" class="source-panel {% if source_mode == 'upload' %}active{% endif %}">
+          <label for="dataroom_files">{% if ui_lang == 'en' %}Data room files{% else %}Archivos del data room{% endif %}</label>
+          <input type="file" id="dataroom_files" name="dataroom_files" multiple
+            accept=".pdf,.docx,.xlsx,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation">
+          <p class="field-hint">PDF, DOCX, XLSX, PPTX — {% if ui_lang == 'en' %}max{% else %}máx.{% endif %} 25 MB {% if ui_lang == 'en' %}per file{% else %}por archivo{% endif %}</p>
+        </div>
+      </fieldset>
+
+      <label for="lang">{% if ui_lang == 'en' %}Report language{% else %}Idioma del informe{% endif %}</label>
       <select id="lang" name="lang">
         <option value="es"{% if (lang or 'es') == 'es' %} selected{% endif %}>Español</option>
         <option value="en"{% if lang == 'en' %} selected{% endif %}>English</option>
       </select>
 
-      <label for="context_notes">Contexto adicional (opcional)</label>
+      <label for="context_notes">{% if ui_lang == 'en' %}Additional context (optional){% else %}Contexto adicional (opcional){% endif %}</label>
       <textarea id="context_notes" name="context_notes"
-        placeholder="Ronda, etapa, notas del founder...">{{ context_notes or '' }}</textarea>
+        placeholder="{% if ui_lang == 'en' %}Round, stage, founder notes...{% else %}Ronda, etapa, notas del founder...{% endif %}">{{ context_notes or '' }}</textarea>
 
-      <button type="submit" class="btn-primary">Iniciar escaneo</button>
+      <div id="client_form_error" class="form-error" role="alert" hidden></div>
+      <button type="submit" class="btn-primary">{% if ui_lang == 'en' %}Start scan{% else %}Iniciar escaneo{% endif %}</button>
     </form>
+    <script>
+      (function () {
+        var form = document.getElementById('scan-form');
+        if (!form) return;
+        var uiLang = (form.querySelector('input[name="ui_lang"]') || {}).value || 'es';
+        var msg = {
+          phoneInvalid: {
+            es: 'Teléfono no válido (formato E.164, ej. +57 300 000 0000).',
+            en: 'Invalid phone (E.164 format, e.g. +57 300 000 0000).'
+          },
+          phoneDigits: {
+            es: 'Teléfono debe tener entre 8 y 15 dígitos.',
+            en: 'Phone must have 8–15 digits.'
+          },
+          bothSources: {
+            es: 'Elige solo Drive o solo archivos subidos, no ambos.',
+            en: 'Choose either Drive or file upload, not both.'
+          }
+        };
+        function t(key) {
+          var block = msg[key] || {};
+          return block[uiLang] || block.es || '';
+        }
+        var clientError = document.getElementById('client_form_error');
+        var modeInput = document.getElementById('source_mode');
+        var drivePanel = document.getElementById('panel-drive');
+        var uploadPanel = document.getElementById('panel-upload');
+        var driveUrl = document.getElementById('drive_url');
+        var fileInput = document.getElementById('dataroom_files');
+        var phoneInput = document.getElementById('phone');
+        function normalizePhoneE164(value) {
+          return (value || '').replace(/[\s().-]/g, '');
+        }
+        function phoneClientError(value) {
+          var text = (value || '').trim();
+          if (!text) return '';
+          if (!/^\+[0-9 ()-]{8,20}$/.test(text)) {
+            return t('phoneInvalid');
+          }
+          var normalized = normalizePhoneE164(text);
+          if (!normalized.startsWith('+')) {
+            return t('phoneInvalid');
+          }
+          if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
+            return t('phoneInvalid');
+          }
+          return '';
+        }
+        function validatePhoneField() {
+          if (!phoneInput) return true;
+          var err = phoneClientError(phoneInput.value);
+          phoneInput.setCustomValidity(err);
+          return !err;
+        }
+        function showClientError(text) {
+          if (!clientError) return;
+          if (text) {
+            clientError.textContent = text;
+            clientError.hidden = false;
+          } else {
+            clientError.textContent = '';
+            clientError.hidden = true;
+          }
+        }
+        function hasSelectedFiles() {
+          return fileInput && fileInput.files && fileInput.files.length > 0;
+        }
+        function syncSource() {
+          var pick = form.querySelector('input[name="source_pick"]:checked');
+          var mode = pick ? pick.value : 'drive';
+          modeInput.value = mode;
+          drivePanel.classList.toggle('active', mode === 'drive');
+          uploadPanel.classList.toggle('active', mode === 'upload');
+          driveUrl.required = mode === 'drive';
+          fileInput.required = mode === 'upload';
+        }
+        if (phoneInput) {
+          phoneInput.addEventListener('input', validatePhoneField);
+          phoneInput.addEventListener('blur', validatePhoneField);
+        }
+        form.querySelectorAll('input[name="source_pick"]').forEach(function (el) {
+          el.addEventListener('change', syncSource);
+        });
+        form.addEventListener('submit', function (ev) {
+          showClientError('');
+          var phoneOk = validatePhoneField();
+          var driveFilled = driveUrl && driveUrl.value.trim().length > 0;
+          var filesFilled = hasSelectedFiles();
+          if (driveFilled && filesFilled) {
+            ev.preventDefault();
+            showClientError(t('bothSources'));
+            return;
+          }
+          if (!phoneOk) {
+            ev.preventDefault();
+            phoneInput.reportValidity();
+            return;
+          }
+          if (!form.checkValidity()) {
+            ev.preventDefault();
+            form.reportValidity();
+          }
+        });
+        syncSource();
+        validatePhoneField();
+      })();
+    </script>
     {% else %}
     <p><a class="btn-secondary" href="{{ url_for('index') }}">← Nuevo escaneo</a></p>
     {% endif %}

@@ -73,17 +73,25 @@ def notify_submission(
     drive_url: str,
     job_id: str,
     submitted_at: datetime | None = None,
+    full_name: str = "",
+    email: str = "",
+    phone: str = "",
+    source_mode: str = "drive",
 ) -> bool:
     when = (submitted_at or datetime.now(timezone.utc)).isoformat()
     body = "\n".join(
         [
             "New CTH data room scan submission",
             "",
-            f"Company:   {company_name}",
-            f"Contact:   {contact or '(not provided)'}",
-            f"Drive:     {drive_url}",
-            f"Time:      {when}",
-            f"Job ID:    {job_id}",
+            f"Company:    {company_name}",
+            f"Full name:  {full_name or '(not provided)'}",
+            f"Email:      {email or '(not provided)'}",
+            f"Phone:      {phone or '(not provided)'}",
+            f"Contact:    {contact or '(not provided)'}",
+            f"Source:     {source_mode}",
+            f"Drive:      {drive_url or '(upload only)'}",
+            f"Time:       {when}",
+            f"Job ID:     {job_id}",
         ]
     )
     return send_mail(f"[CTH Scanner] New submission — {company_name}", body)

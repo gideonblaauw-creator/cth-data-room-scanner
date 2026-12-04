@@ -124,6 +124,52 @@ def share_note_from_job(job: Job) -> str | None:
     return None
 
 
+def mask_email_for_display(email: str) -> str:
+    text = (email or "").strip()
+    if not text or "@" not in text:
+        return "***"
+    local, _, domain = text.partition("@")
+    if len(local) <= 1:
+        masked_local = "*"
+    else:
+        masked_local = f"{local[0]}***"
+    return f"{masked_local}@{domain}"
+
+
+def mask_phone_for_display(phone: str) -> str:
+    normalized = re.sub(r"[\s().-]", "", (phone or "").strip())
+    if not normalized.startswith("+"):
+        digits = re.sub(r"\D", "", normalized)
+        if len(digits) < 4:
+            return "+***"
+        return f"+*** *** {digits[-4:]}"
+    digits = normalized[1:]
+    if len(digits) < 4:
+        return "+***"
+    country = digits[:2]
+    return f"+{country} *** *** {digits[-4:]}"
+
+
+def _submission_contact_lines(job: Job) -> list[str]:
+    submission = (job.meta or {}).get("submission") or {}
+    lines: list[str] = []
+    name = submission.get("full_name")
+    email = submission.get("email")
+    phone = submission.get("phone")
+    if name:
+        lines.append(f"Contact: {name}")
+    if email:
+        lines.append(f"Email: {mask_email_for_display(str(email))}")
+    if phone:
+        lines.append(f"Phone: {mask_phone_for_display(str(phone))}")
+    source = submission.get("source_mode")
+    if source == "upload":
+        lines.append("Source: uploaded files")
+    elif source:
+        lines.append("Source: Google Drive")
+    return lines
+
+
 def build_status_context(
     job: Job,
     *,
@@ -134,15 +180,15 @@ def build_status_context(
 ) -> dict[str, Any]:
     """Template context for the status panel."""
     report_link = report_url_from_job(job, rq_result)
-    result_lines: list[str] = []
+    result_lines: list[str] = _submission_contact_lines(job)
 
     agent_payload = get_agent_result(job)
     if isinstance(agent_payload, dict):
-        result_lines = _public_result_lines(agent_payload)
+        result_lines.extend(_public_result_lines(agent_payload))
     elif isinstance(rq_result, dict) and status_key == "finished":
-        result_lines = _public_result_lines(rq_result)
+        result_lines.extend(_public_result_lines(rq_result))
     elif result_text:
-        result_lines = filter_summary_text(result_text)
+        result_lines.extend(filter_summary_text(result_text))
 
     return {
         "status": status_key,

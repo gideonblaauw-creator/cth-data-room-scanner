@@ -18,5 +18,8 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Install Playwright Chromium
+        run: python -m playwright install chromium
+
       - name: Pytest
         run: pytest tests/ -v

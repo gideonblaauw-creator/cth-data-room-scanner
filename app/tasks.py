@@ -21,10 +21,75 @@ from app.agent import (
     sanitize_agent_error,
 )
 from app.notify import format_worker_error, notify_job_failed, notify_job_finished
+from app.submission_files import job_upload_dir, signed_file_refs
+from app.submission_meta import build_submission_record, merge_submission_on_job, persist_submission_on_job
+from app.validation import legacy_contact_display
 from scanner.config import REDIS_URL
 from scanner.runner import ScanRequest, run_scan
 
 logger = logging.getLogger(__name__)
+
+
+def _upload_file_names(job_id: str) -> list[str]:
+    try:
+        return sorted(
+            p.name for p in job_upload_dir(job_id).iterdir() if p.is_file()
+        )
+    except Exception:
+        return []
+
+
+def _ensure_submission_meta(
+    job,
+    *,
+    job_id: str,
+    company_name: str,
+    full_name: str,
+    email: str,
+    phone: str,
+    contact: str,
+    drive_url: str,
+    lang: str,
+    context_notes: str,
+    source_mode: str,
+) -> dict:
+    """Ensure job.meta['submission'] exists (enqueue should have set it)."""
+    if not job:
+        return build_submission_record(
+            company_name=company_name,
+            full_name=full_name,
+            email=email,
+            phone=phone,
+            contact=contact,
+            drive_url=drive_url,
+            lang=lang,
+            context_notes=context_notes,
+            source_mode=source_mode,
+            upload_file_names=_upload_file_names(job_id) if source_mode == "upload" else [],
+            upload_folder_id=f"upload:{job_id}" if source_mode == "upload" else None,
+        )
+    existing = (job.meta or {}).get("submission")
+    if existing:
+        if source_mode == "upload":
+            names = _upload_file_names(job_id)
+            if names and existing.get("upload_file_names") != names:
+                return merge_submission_on_job(job, {"upload_file_names": names})
+        return existing
+    record = build_submission_record(
+        company_name=company_name,
+        full_name=full_name,
+        email=email,
+        phone=phone,
+        contact=contact,
+        drive_url=drive_url,
+        lang=lang,
+        context_notes=context_notes,
+        source_mode=source_mode,
+        upload_file_names=_upload_file_names(job_id) if source_mode == "upload" else [],
+        upload_folder_id=f"upload:{job_id}" if source_mode == "upload" else None,
+    )
+    persist_submission_on_job(job, record)
+    return record
 
 
 def run_scan_job(
@@ -33,10 +98,36 @@ def run_scan_job(
     lang: str = "es",
     context_notes: str = "",
     contact: str = "",
+    full_name: str = "",
+    email: str = "",
+    phone: str = "",
+    source_mode: str = "drive",
 ) -> dict[str, Any]:
     """Enqueue target for RQ worker."""
     job = get_current_job()
     job_id = job.id if job else ""
+
+    combined_contact = legacy_contact_display(
+        full_name=full_name,
+        email=email,
+        phone=phone,
+        contact=contact,
+    )
+    founder_share_email = email or (contact if "@" in (contact or "") else "")
+
+    _ensure_submission_meta(
+        job,
+        job_id=job_id,
+        company_name=company_name,
+        full_name=full_name,
+        email=email,
+        phone=phone,
+        contact=combined_contact,
+        drive_url=drive_url,
+        lang=lang,
+        context_notes=context_notes,
+        source_mode=source_mode,
+    )
 
     if is_agent_mode():
         return _run_agent_scan_job(
@@ -45,16 +136,26 @@ def run_scan_job(
             company_name=company_name,
             lang=lang,
             context_notes=context_notes,
-            contact=contact,
+            contact=combined_contact,
+            full_name=full_name,
+            email=email,
+            phone=phone,
+            source_mode=source_mode,
             job_id=job_id,
         )
+
+    upload_dir = None
+    if source_mode == "upload":
+        upload_dir = str(job_upload_dir(job_id))
 
     req = ScanRequest(
         drive_url_or_id=drive_url,
         company_name=company_name,
         lang=lang,
         context_notes=context_notes,
-        contact=contact,
+        contact=founder_share_email or combined_contact,
+        local_upload_dir=upload_dir,
+        upload_job_id=job_id if source_mode == "upload" else None,
     )
     try:
         result = run_scan(req)
@@ -122,6 +223,10 @@ def _run_agent_scan_job(
     lang: str,
     context_notes: str,
     contact: str,
+    full_name: str,
+    email: str,
+    phone: str,
+    source_mode: str,
     job_id: str,
 ) -> dict[str, Any]:
     if not job:
@@ -129,20 +234,35 @@ def _run_agent_scan_job(
 
     redis_conn = Redis.from_url(REDIS_URL)
 
+    uploaded_payload: list[dict] = []
+    upload_folder_id = None
+    if source_mode == "upload":
+        upload_folder_id = f"upload:{job_id}"
+        from pathlib import Path
+
+        saved = []
+        upload_path = job_upload_dir(job_id)
+        for path in sorted(upload_path.iterdir()):
+            if path.is_file():
+                saved.append(
+                    {
+                        "name": path.name,
+                        "size_bytes": path.stat().st_size,
+                        "mime_type": "application/octet-stream",
+                    }
+                )
+        uploaded_payload = signed_file_refs(job_id, saved)
+
     job.meta = job.meta or {}
-    job.meta.update(
+    job.meta[META_AGENT_DISPATCHED_AT] = time.time()
+    merge_submission_on_job(
+        job,
         {
-            META_AGENT_DISPATCHED_AT: time.time(),
-            "submission": {
-                "company_name": company_name,
-                "contact": contact,
-                "drive_url": drive_url,
-                "lang": lang,
-                "context_notes": context_notes,
-            },
-        }
+            "upload_folder_id": upload_folder_id,
+            "uploaded_files": uploaded_payload,
+            "upload_file_names": [f["name"] for f in uploaded_payload] if uploaded_payload else [],
+        },
     )
-    job.save_meta()
 
     try:
         dispatch_agent_scan(
@@ -152,6 +272,11 @@ def _run_agent_scan_job(
             drive_url=drive_url,
             lang=lang,
             context_notes=context_notes,
+            full_name=full_name,
+            email=email,
+            phone=phone,
+            source=source_mode,
+            uploaded_files=uploaded_payload,
         )
     except Exception as exc:
         err_line = sanitize_agent_error(format_worker_error(exc))

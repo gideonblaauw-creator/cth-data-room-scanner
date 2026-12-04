@@ -21,6 +21,7 @@ from typing import Any
 
 from scanner.config import DRIVE_REPORTS_FOLDER_ID, ensure_output_dir
 from scanner.crawl import crawl_folder, extract_folder_id
+from scanner.local_crawl import crawl_local_uploads
 from scanner.pdf import convert as pdf_convert
 from scanner.render import render_report, save_html, slugify
 from scanner.score_runner import load_becaps_fixture, score_data_room
@@ -40,6 +41,8 @@ class ScanRequest:
     dry_run: bool = False
     skip_upload: bool = False
     skip_crawl: bool = False
+    local_upload_dir: str | None = None
+    upload_job_id: str | None = None
 
 
 @dataclass
@@ -73,11 +76,18 @@ class ScanResult:
 def run_scan(req: ScanRequest) -> ScanResult:
     """Execute the full scan pipeline (steps 1–7)."""
     # Step 1 — Parse input
-    folder_id = extract_folder_id(req.drive_url_or_id)
     slug = slugify(req.company_name)
     scan_date = date.today().isoformat()
     output_dir = str(ensure_output_dir())
     errors: list[str] = []
+
+    use_local = bool(req.local_upload_dir and req.upload_job_id)
+    if use_local:
+        folder_id = f"upload:{req.upload_job_id}"
+    elif req.drive_url_or_id:
+        folder_id = extract_folder_id(req.drive_url_or_id)
+    else:
+        raise ValueError("Drive folder URL or uploaded files are required")
 
     # Step 2 — Crawl
     if req.dry_run or req.skip_crawl:
@@ -90,7 +100,14 @@ def run_scan(req: ScanRequest) -> ScanResult:
             "empty_folders": [],
             "items": [],
         }
-        logger.info("runner: dry-run — skipping Drive crawl")
+        logger.info("runner: dry-run — skipping crawl")
+    elif use_local:
+        logger.info("runner: reading local uploads for job %s", req.upload_job_id)
+        tree = crawl_local_uploads(
+            req.local_upload_dir,
+            job_id=req.upload_job_id or "",
+            company_name=req.company_name,
+        )
     else:
         logger.info("runner: crawling folder %s", folder_id)
         tree = crawl_folder(folder_id)
