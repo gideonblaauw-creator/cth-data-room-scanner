@@ -80,6 +80,7 @@ class TestFieldValidation:
         assert validate_email("ok@test.com") is None
         assert validate_phone("+1") is not None
         assert validate_phone("+57 300 000 0000") is None
+        assert validate_phone("573000000000") is not None
         from app.validation import normalize_phone_e164
 
         assert normalize_phone_e164("+57 300 123 4567") == "+573001234567"

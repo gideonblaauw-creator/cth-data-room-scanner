@@ -249,6 +249,7 @@ FORM_HTML = """<!DOCTYPE html>
       <label for="phone">{% if ui_lang == 'en' %}Phone{% else %}Teléfono{% endif %} *</label>
       <input type="tel" id="phone" name="phone" required autocomplete="tel"
         placeholder="+57 300 000 0000"
+        pattern="^\+[0-9 ()-]{8,20}$"
         value="{{ phone or '' }}">
       <p class="field-hint">{% if ui_lang == 'en' %}E.164 international format (e.g. +57 300 000 0000){% else %}Formato E.164 internacional (ej. +57 300 000 0000){% endif %}</p>
 
@@ -290,17 +291,76 @@ FORM_HTML = """<!DOCTYPE html>
       <textarea id="context_notes" name="context_notes"
         placeholder="{% if ui_lang == 'en' %}Round, stage, founder notes...{% else %}Ronda, etapa, notas del founder...{% endif %}">{{ context_notes or '' }}</textarea>
 
+      <div id="client_form_error" class="form-error" role="alert" hidden></div>
       <button type="submit" class="btn-primary">{% if ui_lang == 'en' %}Start scan{% else %}Iniciar escaneo{% endif %}</button>
     </form>
     <script>
       (function () {
         var form = document.getElementById('scan-form');
         if (!form) return;
+        var uiLang = (form.querySelector('input[name="ui_lang"]') || {}).value || 'es';
+        var msg = {
+          phoneInvalid: {
+            es: 'Teléfono no válido (formato E.164, ej. +57 300 000 0000).',
+            en: 'Invalid phone (E.164 format, e.g. +57 300 000 0000).'
+          },
+          phoneDigits: {
+            es: 'Teléfono debe tener entre 8 y 15 dígitos.',
+            en: 'Phone must have 8–15 digits.'
+          },
+          bothSources: {
+            es: 'Elige solo Drive o solo archivos subidos, no ambos.',
+            en: 'Choose either Drive or file upload, not both.'
+          }
+        };
+        function t(key) {
+          var block = msg[key] || {};
+          return block[uiLang] || block.es || '';
+        }
+        var clientError = document.getElementById('client_form_error');
         var modeInput = document.getElementById('source_mode');
         var drivePanel = document.getElementById('panel-drive');
         var uploadPanel = document.getElementById('panel-upload');
         var driveUrl = document.getElementById('drive_url');
         var fileInput = document.getElementById('dataroom_files');
+        var phoneInput = document.getElementById('phone');
+        function normalizePhoneE164(value) {
+          return (value || '').replace(/[\s().-]/g, '');
+        }
+        function phoneClientError(value) {
+          var text = (value || '').trim();
+          if (!text) return '';
+          if (!/^\+[0-9 ()-]{8,20}$/.test(text)) {
+            return t('phoneInvalid');
+          }
+          var normalized = normalizePhoneE164(text);
+          if (!normalized.startsWith('+')) {
+            return t('phoneInvalid');
+          }
+          if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
+            return t('phoneInvalid');
+          }
+          return '';
+        }
+        function validatePhoneField() {
+          if (!phoneInput) return true;
+          var err = phoneClientError(phoneInput.value);
+          phoneInput.setCustomValidity(err);
+          return !err;
+        }
+        function showClientError(text) {
+          if (!clientError) return;
+          if (text) {
+            clientError.textContent = text;
+            clientError.hidden = false;
+          } else {
+            clientError.textContent = '';
+            clientError.hidden = true;
+          }
+        }
+        function hasSelectedFiles() {
+          return fileInput && fileInput.files && fileInput.files.length > 0;
+        }
         function syncSource() {
           var pick = form.querySelector('input[name="source_pick"]:checked');
           var mode = pick ? pick.value : 'drive';
@@ -310,10 +370,35 @@ FORM_HTML = """<!DOCTYPE html>
           driveUrl.required = mode === 'drive';
           fileInput.required = mode === 'upload';
         }
+        if (phoneInput) {
+          phoneInput.addEventListener('input', validatePhoneField);
+          phoneInput.addEventListener('blur', validatePhoneField);
+        }
         form.querySelectorAll('input[name="source_pick"]').forEach(function (el) {
           el.addEventListener('change', syncSource);
         });
+        form.addEventListener('submit', function (ev) {
+          showClientError('');
+          var phoneOk = validatePhoneField();
+          var driveFilled = driveUrl && driveUrl.value.trim().length > 0;
+          var filesFilled = hasSelectedFiles();
+          if (driveFilled && filesFilled) {
+            ev.preventDefault();
+            showClientError(t('bothSources'));
+            return;
+          }
+          if (!phoneOk) {
+            ev.preventDefault();
+            phoneInput.reportValidity();
+            return;
+          }
+          if (!form.checkValidity()) {
+            ev.preventDefault();
+            form.reportValidity();
+          }
+        });
         syncSource();
+        validatePhoneField();
       })();
     </script>
     {% else %}
