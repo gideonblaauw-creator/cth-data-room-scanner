@@ -153,4 +153,4 @@ class TestDataroomPrefix:
             assert res.status_code == 200
             assert "badge-failed" in res.text
             assert "JobStatus.FAILED" not in res.text
-            assert "Could not complete" in res.text
+            assert "No se pudo completar" in res.text

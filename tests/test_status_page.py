@@ -49,8 +49,8 @@ def test_completed_job_shows_report_link_and_friendly_label(status_app):
         res = app.test_client().get("/dataroom/status/job-xyz")
 
     assert res.status_code == 200
-    assert "Report ready" in res.text
-    assert "Open your report" in res.text
+    assert "Informe listo" in res.text
+    assert "Abrir informe" in res.text
     assert 'href="https://docs.google.com/document/d/abc/edit"' in res.text
     assert "/app/" not in res.text
     assert "badge-finished" in res.text

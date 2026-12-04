@@ -42,23 +42,26 @@ def main() -> int:
             if chrome.is_file():
                 launch_kw["executable_path"] = str(chrome)
             browser = p.chromium.launch(**launch_kw)
-            page = browser.new_page(viewport={"width": 1280, "height": 900})
-            page.goto(f"{base}/", wait_until="networkidle")
-            page.screenshot(
-                path=str(OUT / "dataroom-live-after.png"), full_page=True
-            )
-            page.goto(
-                f"{base}/status/demo-job-id", wait_until="networkidle"
-            )
-            page.screenshot(
-                path=str(OUT / "dataroom-status-live-after.png"), full_page=True
-            )
+
+            shots = [
+                ("dataroom-form-desktop-es.png", {"width": 1280, "height": 900}, f"{base}/?ui_lang=es"),
+                ("dataroom-form-desktop-en.png", {"width": 1280, "height": 900}, f"{base}/?ui_lang=en"),
+                ("dataroom-form-mobile-es.png", {"width": 390, "height": 844}, f"{base}/?ui_lang=es"),
+                ("dataroom-form-mobile-en.png", {"width": 390, "height": 844}, f"{base}/?ui_lang=en"),
+                ("dataroom-status-desktop-es.png", {"width": 1280, "height": 900}, f"{base}/status/demo-job-id?ui_lang=es"),
+                ("dataroom-status-desktop-en.png", {"width": 1280, "height": 900}, f"{base}/status/demo-job-id?ui_lang=en"),
+            ]
+            for filename, viewport, url in shots:
+                page = browser.new_page(viewport=viewport)
+                page.goto(url, wait_until="networkidle")
+                page.screenshot(path=str(OUT / filename), full_page=True)
+                page.close()
+                print("wrote", OUT / filename)
+
             browser.close()
     finally:
         proc.terminate()
         proc.wait(timeout=5)
-    print("wrote", OUT / "dataroom-live-after.png")
-    print("wrote", OUT / "dataroom-status-live-after.png")
     return 0
 
 

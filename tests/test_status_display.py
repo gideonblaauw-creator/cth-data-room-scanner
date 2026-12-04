@@ -80,6 +80,7 @@ def test_build_status_context_report_link():
         result_text=None,
         error_text=None,
         rq_result=None,
+        ui_lang="en",
     )
     assert ctx["status_label"] == "Report ready"
     assert ctx["report_link"] == "https://docs.google.com/document/d/doc1/edit"

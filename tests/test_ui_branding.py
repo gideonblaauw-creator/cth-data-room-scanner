@@ -43,7 +43,8 @@ def test_form_html_uses_cth_palette():
     assert "Open Sans" in FORM_HTML
     assert "CleantechHUB · Data Room Scanner" in FORM_HTML
     assert "Inspira. Actúa. Transforma." in FORM_HTML
-    assert "cth-logo.svg" in FORM_HTML
+    assert "cth-logo-white.png" in FORM_HTML
+    assert "hero-colombia.webp" in FORM_HTML
     assert "full_name" in FORM_HTML
     assert "#991B1B" not in FORM_HTML
     assert "#2D6A4F" not in FORM_HTML
@@ -54,6 +55,22 @@ def test_index_has_branded_header(app_under_dataroom):
     assert res.status_code == 200
     assert "site-header" in res.text
     assert "btn-primary" in res.text
+    assert 'class="lang-toggle"' in res.text
+    assert "/static/cth-logo-white.png" in res.text
+
+
+def test_ui_lang_cookie_and_header_toggle(app_under_dataroom):
+    client = app_under_dataroom.test_client()
+    res = client.get("/dataroom/?ui_lang=en")
+    assert res.status_code == 200
+    assert "Due diligence report" in res.text
+    assert 'lang_href_en' not in res.text  # template renders URLs, not var names
+    assert "ui_lang=en" in res.text or 'ui_lang=en' in res.text
+    cookies = res.headers.getlist("Set-Cookie")
+    assert any("cth_ui_lang=en" in c for c in cookies)
+
+    res2 = client.get("/dataroom/")
+    assert "Due diligence report" in res2.text
 
 
 def test_validation_preserves_lang_selection(app_under_dataroom):
@@ -111,4 +128,4 @@ def test_status_page_hides_scan_form_when_job_present(app_under_dataroom):
     assert res.status_code == 200
     assert 'name="drive_url"' not in res.text
     assert "btn-primary" in res.text
-    assert "Open your report" in res.text
+    assert "Abrir informe" in res.text

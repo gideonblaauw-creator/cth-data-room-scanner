@@ -42,9 +42,17 @@ STATUS_LABEL: dict[str, str] = {
     "failed": "Could not complete",
 }
 
+STATUS_LABEL_ES: dict[str, str] = {
+    "queued": "En cola",
+    "started": "Generando informe",
+    "finished": "Informe listo",
+    "failed": "No se pudo completar",
+}
 
-def friendly_status_label(status_key: str) -> str:
-    return STATUS_LABEL.get(status_key, status_key.replace("_", " ").title())
+
+def friendly_status_label(status_key: str, *, ui_lang: str = "en") -> str:
+    labels = STATUS_LABEL_ES if ui_lang == "es" else STATUS_LABEL
+    return labels.get(status_key, status_key.replace("_", " ").title())
 
 
 def sanitize_user_error(message: str | None) -> str:
@@ -177,6 +185,7 @@ def build_status_context(
     result_text: str | None,
     error_text: str | None,
     rq_result: Any = None,
+    ui_lang: str = "es",
 ) -> dict[str, Any]:
     """Template context for the status panel."""
     report_link = report_url_from_job(job, rq_result)
@@ -192,7 +201,7 @@ def build_status_context(
 
     return {
         "status": status_key,
-        "status_label": friendly_status_label(status_key),
+        "status_label": friendly_status_label(status_key, ui_lang=ui_lang),
         "status_css": STATUS_CSS.get(status_key, status_key),
         "report_link": report_link,
         "result_lines": result_lines,

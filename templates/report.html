@@ -9,31 +9,32 @@
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   html { font-size: 15px; -webkit-text-size-adjust: 100%; }
   body {
-    font-family: "Segoe UI", Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-    color: #1a1a1a;
-    background: #f8faf9;
+    font-family: "Open Sans", "Segoe UI", sans-serif;
+    color: #0C498A;
+    background: #B2EEFA;
     line-height: 1.55;
   }
 
-  /* ── Brand Palette ── */
+  /* ── Brand Palette (CleantechHUB) ── */
   :root {
-    --cth-primary:   #2D6A4F;
-    --cth-secondary: #40916C;
-    --cth-accent:    #52B788;
-    --cth-dark:      #1B4332;
-    --cth-light:     #D8F3DC;
-    --cth-bg:        #f8faf9;
+    --cth-primary:   #0C498A;
+    --cth-secondary: #69B5FA;
+    --cth-accent:    #9DC384;
+    --cth-dark:      #0C498A;
+    --cth-light:     #B2EEFA;
+    --cth-bg:        #B2EEFA;
     --cth-white:     #ffffff;
-    --text-primary:  #1a1a1a;
-    --text-secondary:#4a5568;
-    --text-muted:    #718096;
-    --border:        #e2e8f0;
-    --verde:         #2D6A4F;
-    --ambar:         #D97706;
-    --rojo:          #DC2626;
-    --verde-bg:      #D8F3DC;
-    --ambar-bg:      #FEF3C7;
-    --rojo-bg:       #FEE2E2;
+    --cth-green:     #669348;
+    --text-primary:  #0C498A;
+    --text-secondary:#0C498A;
+    --text-muted:    #669348;
+    --border:        #69B5FA;
+    --verde:         #669348;
+    --ambar:         #0C498A;
+    --rojo:          #0C498A;
+    --verde-bg:      #9DC384;
+    --ambar-bg:      #B2EEFA;
+    --rojo-bg:       #B2EEFA;
   }
 
   /* ── Page Container ── */
@@ -41,7 +42,7 @@
 
   /* ── Header ── */
   header {
-    background: linear-gradient(135deg, var(--cth-dark) 0%, var(--cth-primary) 60%, var(--cth-secondary) 100%);
+    background: var(--cth-primary);
     color: var(--cth-white);
     padding: 48px 0 40px;
     margin-bottom: 32px;
@@ -52,13 +53,14 @@
     margin-bottom: 24px; padding-bottom: 20px;
     border-bottom: 1px solid rgba(255,255,255,0.2);
   }
-  .header-logo {
-    width: 48px; height: 48px; border-radius: 10px;
-    background: rgba(255,255,255,0.15); backdrop-filter: blur(4px);
-    display: flex; align-items: center; justify-content: center;
-    font-weight: 800; font-size: 18px; letter-spacing: -0.5px;
+  .header-logo-img {
+    height: 42px;
+    width: auto;
+    max-width: 220px;
+    object-fit: contain;
+    display: block;
   }
-  .header-brand-text { font-size: 14px; font-weight: 600; letter-spacing: 1.8px; text-transform: uppercase; opacity: 0.85; }
+  .header-brand-text { font-size: 14px; font-weight: 600; letter-spacing: 1.2px; opacity: 0.9; }
   .header-type { font-size: 12px; font-weight: 500; letter-spacing: 2.5px; text-transform: uppercase; opacity: 0.6; margin-bottom: 4px; }
   .header-company { font-size: 34px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.15; }
   .header-tagline { font-size: 16px; font-weight: 400; opacity: 0.8; margin-top: 2px; }
@@ -313,8 +315,8 @@
 <header>
   <div class="page">
     <div class="header-brand">
-      <div class="header-logo">CTH</div>
-      <span class="header-brand-text">CTH Growth Services</span>
+      {{header_logo_html}}
+      <span class="header-brand-text">CleantechHUB · Data Room Scanner</span>
     </div>
     <div class="header-type">Informe de Due Diligence</div>
     <div class="header-company">{{company_name}}</div>

@@ -4,7 +4,7 @@ CleantechHUB-branded HTML shell for the dataroom scanner form and status page.
 """
 
 FORM_HTML = """<!DOCTYPE html>
-<html lang="es">
+<html lang="{{ ui_lang or 'es' }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -31,35 +31,50 @@ FORM_HTML = """<!DOCTYPE html>
       line-height: 1.55;
       min-height: 100vh;
     }
-    .site-header {
-      background: var(--cth-deep-blue);
-      color: var(--cth-white);
-      padding: 14px 20px;
-      text-align: center;
+    .site-header { position: relative; color: var(--cth-white); }
+    .hero-photo {
+      display: block;
+      width: 100%;
+      height: clamp(140px, 28vw, 220px);
+      object-fit: cover;
     }
-    .site-header .logo-row {
+    .header-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
       display: flex;
-      align-items: center;
-      justify-content: center;
+      align-items: flex-start;
+      justify-content: space-between;
       gap: 12px;
-      flex-wrap: wrap;
+      padding: 12px 16px;
+      pointer-events: none;
     }
-    .site-header img.cth-logo {
-      height: 36px;
+    .header-overlay > * { pointer-events: auto; }
+    .logo-shield {
+      display: inline-flex;
+      align-items: center;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(12, 73, 138, 0.92);
+      border: 1px solid rgba(178, 238, 250, 0.35);
+      backdrop-filter: blur(6px);
+    }
+    .logo-shield img.cth-logo {
+      height: 32px;
       width: auto;
-    }
-    .site-header .brand {
-      font-family: "PT Sans", "Open Sans", sans-serif;
-      font-size: 1.15rem;
-      font-weight: 700;
-      letter-spacing: 0.02em;
+      max-width: min(220px, 42vw);
+      object-fit: contain;
     }
     .lang-toggle {
-      margin-bottom: 18px;
       display: flex;
-      gap: 10px;
+      gap: 6px;
       align-items: center;
-      font-size: 0.85rem;
+      padding: 6px 8px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.95);
+      border: 2px solid var(--cth-light-cyan);
+      font-size: 0.8rem;
     }
     .lang-toggle a {
       color: var(--cth-deep-blue);
@@ -71,7 +86,16 @@ FORM_HTML = """<!DOCTYPE html>
     }
     .lang-toggle a.active {
       border-color: var(--cth-deep-blue);
-      background: var(--cth-white);
+      background: var(--cth-light-cyan);
+    }
+    .header-title-bar {
+      background: var(--cth-deep-blue);
+      color: var(--cth-white);
+      text-align: center;
+      padding: 12px 16px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      letter-spacing: 0.02em;
     }
     .source-tabs { display: flex; gap: 10px; margin-bottom: 14px; }
     .source-tabs label {
@@ -202,14 +226,30 @@ FORM_HTML = """<!DOCTYPE html>
       font-weight: 600;
       color: var(--cth-forest-green);
     }
+    .site-footer .photo-credit {
+      margin-top: 14px;
+      font-size: 0.72rem;
+      line-height: 1.45;
+      color: var(--cth-forest-green);
+      max-width: 36rem;
+      margin-left: auto;
+      margin-right: auto;
+    }
   </style>
 </head>
 <body>
   <header class="site-header">
-    <div class="logo-row">
-      <img class="cth-logo" src="{{ url_for('static', filename='cth-logo.svg') }}" width="108" height="36" alt="CleantechHUB">
-      <p class="brand">CleantechHUB · Data Room Scanner</p>
+    <img class="hero-photo" src="{{ url_for('static', filename='img/hero-colombia.webp') }}" width="1280" height="512" alt="">
+    <div class="header-overlay">
+      <a class="logo-shield" href="{{ url_for('index', ui_lang=ui_lang or 'es') }}" aria-label="CleantechHUB">
+        <img class="cth-logo" src="{{ url_for('static', filename='cth-logo-white.png') }}" width="136" height="36" alt="CleantechHUB">
+      </a>
+      <nav class="lang-toggle" role="navigation" aria-label="{% if ui_lang == 'en' %}Language{% else %}Idioma{% endif %}">
+        <a href="{{ lang_href_es }}" class="{% if (ui_lang or 'es') == 'es' %}active{% endif %}">ES</a>
+        <a href="{{ lang_href_en }}" class="{% if ui_lang == 'en' %}active{% endif %}">EN</a>
+      </nav>
     </div>
+    <p class="header-title-bar">CleantechHUB · Data Room Scanner</p>
   </header>
   <main class="page">
     <h1 class="page-title">{% if ui_lang == 'en' %}Due diligence report{% else %}Informe de due diligence{% endif %}</h1>
@@ -224,11 +264,6 @@ FORM_HTML = """<!DOCTYPE html>
     {% endif %}
 
     {% if not job_id %}
-    <div class="lang-toggle" role="navigation" aria-label="UI language">
-      <span>{% if ui_lang == 'en' %}Form language{% else %}Idioma del formulario{% endif %}:</span>
-      <a href="{{ url_for('index', ui_lang='es') }}" class="{% if (ui_lang or 'es') == 'es' %}active{% endif %}">ES</a>
-      <a href="{{ url_for('index', ui_lang='en') }}" class="{% if ui_lang == 'en' %}active{% endif %}">EN</a>
-    </div>
     <form method="POST" action="{{ url_for('submit_scan') }}" enctype="multipart/form-data" id="scan-form">
       <input type="hidden" name="ui_lang" value="{{ ui_lang or 'es' }}">
       <input type="hidden" name="source_mode" id="source_mode" value="{{ source_mode or 'drive' }}">
@@ -402,18 +437,18 @@ FORM_HTML = """<!DOCTYPE html>
       })();
     </script>
     {% else %}
-    <p><a class="btn-secondary" href="{{ url_for('index') }}">← Nuevo escaneo</a></p>
+    <p><a class="btn-secondary" href="{{ url_for('index', ui_lang=ui_lang or 'es') }}">{% if ui_lang == 'en' %}← New scan{% else %}← Nuevo escaneo{% endif %}</a></p>
     {% endif %}
 
     {% if job_id %}
     <section class="card status" aria-live="polite">
-      <h2>Estado del escaneo</h2>
-      <p>Job ID: <code>{{ job_id }}</code>
+      <h2>{% if ui_lang == 'en' %}Scan status{% else %}Estado del escaneo{% endif %}</h2>
+      <p>{% if ui_lang == 'en' %}Job ID{% else %}ID del trabajo{% endif %}: <code>{{ job_id }}</code>
         <span class="badge badge-{{ status_css }}">{{ status_label }}</span>
       </p>
       {% if report_link %}
       <div class="report-actions">
-        <a class="btn-primary" href="{{ report_link }}" rel="noopener noreferrer" target="_blank">Open your report</a>
+        <a class="btn-primary" href="{{ report_link }}" rel="noopener noreferrer" target="_blank">{% if ui_lang == 'en' %}Open your report{% else %}Abrir informe{% endif %}</a>
       </div>
       {% endif %}
       {% if result_lines %}
@@ -427,13 +462,14 @@ FORM_HTML = """<!DOCTYPE html>
       {% if error %}
       <p class="status-error">{{ error }}</p>
       {% endif %}
-      <p><a class="btn-secondary" href="{{ url_for('job_status', job_id=job_id) }}">Actualizar estado</a></p>
+      <p><a class="btn-secondary" href="{{ url_for('job_status', job_id=job_id, ui_lang=ui_lang or 'es') }}">{% if ui_lang == 'en' %}Refresh status{% else %}Actualizar estado{% endif %}</a></p>
     </section>
     {% endif %}
 
     <footer class="site-footer">
       CLEANTECHHUB INTERNATIONAL S.L.
       <p class="tagline">Inspira. Actúa. Transforma.</p>
+      <p class="photo-credit">{% if ui_lang == 'en' %}Hero photo: Valle del Cocora, Colombia — Ricardo Gonzalez Arango, Wikimedia Commons (CC BY-SA 4.0).{% else %}Foto del encabezado: Valle del Cocora, Colombia — Ricardo Gonzalez Arango, Wikimedia Commons (CC BY-SA 4.0).{% endif %}</p>
     </footer>
   </main>
 </body>

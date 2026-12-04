@@ -24,6 +24,9 @@ class TestRenderReport:
         assert "3.5" in html
         assert "{{company_name}}" not in html  # all placeholders replaced
         assert "CLEANTECHHUB INTERNATIONAL S.L." in html
+        assert "header-logo-img" in html
+        assert "CleantechHUB · Data Room Scanner" in html
+        assert "#2D6A4F" not in html
 
     def test_save_html(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
