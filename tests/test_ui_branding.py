@@ -99,7 +99,7 @@ def test_unknown_job_returns_404(app_under_dataroom):
     assert res.status_code == 404
 
 
-def test_status_page_hides_scan_form_when_job_present(app_under_dataroom):
+def _status_job_mock():
     from app.agent import AGENT_STATE_COMPLETED, META_AGENT_RESULT, META_AGENT_STATE
 
     job = MagicMock()
@@ -116,13 +116,81 @@ def test_status_page_hides_scan_form_when_job_present(app_under_dataroom):
             "overall_score": 3.5,
             "recommendation": "go",
         },
+        "submission": {
+            "full_name": "Test Founder",
+            "email": "founder@test.co",
+            "phone": "+57 300 000 0000",
+            "source_mode": "drive",
+        },
     }
     job.refresh = MagicMock()
+    return job
 
+
+def test_status_page_es_has_no_english_labels(app_under_dataroom):
     with patch("app.main.Job") as job_cls, patch("app.main.sweep_agent_timeouts"), patch(
         "app.main.apply_agent_timeout_for_job"
     ):
-        job_cls.fetch.return_value = job
+        job_cls.fetch.return_value = _status_job_mock()
+        res = app_under_dataroom.test_client().get("/dataroom/status/job-1?ui_lang=es")
+
+    assert res.status_code == 200
+    text = res.text
+    for forbidden in (
+        "Company:",
+        "Contact:",
+        "Score:",
+        "Email:",
+        "Phone:",
+        "Source:",
+        "Scan status",
+        "Open your report",
+        "Job ID:",
+    ):
+        assert forbidden not in text
+    assert "Inspira. Actúa. Transforma." in text
+    assert "Empresa:" in text
+
+
+def test_status_page_en_has_no_spanish_labels_except_tagline(app_under_dataroom):
+    with patch("app.main.Job") as job_cls, patch("app.main.sweep_agent_timeouts"), patch(
+        "app.main.apply_agent_timeout_for_job"
+    ):
+        job_cls.fetch.return_value = _status_job_mock()
+        res = app_under_dataroom.test_client().get("/dataroom/status/job-1?ui_lang=en")
+
+    assert res.status_code == 200
+    text = res.text
+    for forbidden in (
+        "Empresa:",
+        "Contacto:",
+        "Puntuación:",
+        "Correo:",
+        "Teléfono:",
+        "Origen:",
+        "Estado del escaneo",
+        "Abrir informe",
+        "ID del trabajo",
+    ):
+        assert forbidden not in text
+    assert "Inspira. Actúa. Transforma." in text
+    assert "Company:" in text
+
+
+def test_index_email_placeholder_localized(app_under_dataroom):
+    client = app_under_dataroom.test_client()
+    es = client.get("/dataroom/?ui_lang=es")
+    en = client.get("/dataroom/?ui_lang=en")
+    assert "fundador@empresa.com" in es.text
+    assert "founder@company.com" in en.text
+    assert "fundador@empresa.com" not in en.text
+
+
+def test_status_page_hides_scan_form_when_job_present(app_under_dataroom):
+    with patch("app.main.Job") as job_cls, patch("app.main.sweep_agent_timeouts"), patch(
+        "app.main.apply_agent_timeout_for_job"
+    ):
+        job_cls.fetch.return_value = _status_job_mock()
         res = app_under_dataroom.test_client().get("/dataroom/status/job-1")
 
     assert res.status_code == 200

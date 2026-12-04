@@ -49,32 +49,65 @@ STATUS_LABEL_ES: dict[str, str] = {
     "failed": "No se pudo completar",
 }
 
+_RESULT_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "company": "Company",
+        "score": "Score",
+        "notes": "Notes",
+        "contact": "Contact",
+        "email": "Email",
+        "phone": "Phone",
+        "source_upload": "Source: uploaded files",
+        "source_drive": "Source: Google Drive",
+        "default_company": "Company",
+        "error_generic": "The scan could not be completed. Please contact CTH.",
+    },
+    "es": {
+        "company": "Empresa",
+        "score": "Puntuación",
+        "notes": "Notas",
+        "contact": "Contacto",
+        "email": "Correo",
+        "phone": "Teléfono",
+        "source_upload": "Origen: archivos subidos",
+        "source_drive": "Origen: Google Drive",
+        "default_company": "Empresa",
+        "error_generic": "No se pudo completar el escaneo. Contacta a CTH.",
+    },
+}
+
+
+def _labels(ui_lang: str) -> dict[str, str]:
+    return _RESULT_LABELS.get(ui_lang if ui_lang in _RESULT_LABELS else "es", _RESULT_LABELS["es"])
+
 
 def friendly_status_label(status_key: str, *, ui_lang: str = "en") -> str:
     labels = STATUS_LABEL_ES if ui_lang == "es" else STATUS_LABEL
     return labels.get(status_key, status_key.replace("_", " ").title())
 
 
-def sanitize_user_error(message: str | None) -> str:
+def sanitize_user_error(message: str | None, *, ui_lang: str = "es") -> str:
+    generic = _labels(ui_lang)["error_generic"]
     text = (message or "").strip()
     if not text:
-        return "The scan could not be completed. Please contact CTH."
+        return generic
     if _INTERNAL_ERROR_RE.search(text):
-        return "The scan could not be completed. Please contact CTH."
+        return generic
     if len(text) > 280:
         return text[:277] + "..."
     return text
 
 
-def _public_result_lines(payload: dict[str, Any]) -> list[str]:
-    company = payload.get("company_name") or payload.get("company") or "Company"
+def _public_result_lines(payload: dict[str, Any], *, ui_lang: str = "es") -> list[str]:
+    L = _labels(ui_lang)
+    company = payload.get("company_name") or payload.get("company") or L["default_company"]
     score = payload.get("overall_score")
     rec = payload.get("recommendation")
     lines: list[str] = []
     if company:
-        lines.append(f"Company: {company}")
+        lines.append(f"{L['company']}: {company}")
     if score is not None:
-        lines.append(f"Score: {score}/5.0 — {rec or '—'}")
+        lines.append(f"{L['score']}: {score}/5.0 — {rec or '—'}")
     warnings = payload.get("errors") or []
     safe_warnings = [
         str(w)
@@ -82,7 +115,7 @@ def _public_result_lines(payload: dict[str, Any]) -> list[str]:
         if w and not _INTERNAL_ERROR_RE.search(str(w))
     ]
     if safe_warnings:
-        lines.append(f"Notes: {'; '.join(safe_warnings)}")
+        lines.append(f"{L['notes']}: {'; '.join(safe_warnings)}")
     return lines
 
 
@@ -158,23 +191,24 @@ def mask_phone_for_display(phone: str) -> str:
     return f"+{country} *** *** {digits[-4:]}"
 
 
-def _submission_contact_lines(job: Job) -> list[str]:
+def _submission_contact_lines(job: Job, *, ui_lang: str = "es") -> list[str]:
+    L = _labels(ui_lang)
     submission = (job.meta or {}).get("submission") or {}
     lines: list[str] = []
     name = submission.get("full_name")
     email = submission.get("email")
     phone = submission.get("phone")
     if name:
-        lines.append(f"Contact: {name}")
+        lines.append(f"{L['contact']}: {name}")
     if email:
-        lines.append(f"Email: {mask_email_for_display(str(email))}")
+        lines.append(f"{L['email']}: {mask_email_for_display(str(email))}")
     if phone:
-        lines.append(f"Phone: {mask_phone_for_display(str(phone))}")
+        lines.append(f"{L['phone']}: {mask_phone_for_display(str(phone))}")
     source = submission.get("source_mode")
     if source == "upload":
-        lines.append("Source: uploaded files")
+        lines.append(L["source_upload"])
     elif source:
-        lines.append("Source: Google Drive")
+        lines.append(L["source_drive"])
     return lines
 
 
@@ -189,13 +223,13 @@ def build_status_context(
 ) -> dict[str, Any]:
     """Template context for the status panel."""
     report_link = report_url_from_job(job, rq_result)
-    result_lines: list[str] = _submission_contact_lines(job)
+    result_lines: list[str] = _submission_contact_lines(job, ui_lang=ui_lang)
 
     agent_payload = get_agent_result(job)
     if isinstance(agent_payload, dict):
-        result_lines.extend(_public_result_lines(agent_payload))
+        result_lines.extend(_public_result_lines(agent_payload, ui_lang=ui_lang))
     elif isinstance(rq_result, dict) and status_key == "finished":
-        result_lines.extend(_public_result_lines(rq_result))
+        result_lines.extend(_public_result_lines(rq_result, ui_lang=ui_lang))
     elif result_text:
         result_lines.extend(filter_summary_text(result_text))
 
@@ -206,7 +240,7 @@ def build_status_context(
         "report_link": report_link,
         "result_lines": result_lines,
         "share_note": share_note_from_job(job),
-        "error": sanitize_user_error(error_text) if error_text else None,
+        "error": sanitize_user_error(error_text, ui_lang=ui_lang) if error_text else None,
     }
 
 

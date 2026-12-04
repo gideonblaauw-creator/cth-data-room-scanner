@@ -398,9 +398,6 @@ def create_app() -> Flask:
                 str(job.exc_info) if job.exc_info else None,
                 job.meta or {},
             )
-        if error:
-            error = sanitize_user_error(error)
-
         if isinstance(rq_result, dict):
             result_text = rq_result.get("summary")
 

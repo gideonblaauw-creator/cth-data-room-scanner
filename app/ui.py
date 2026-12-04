@@ -56,9 +56,8 @@ FORM_HTML = """<!DOCTYPE html>
       align-items: center;
       padding: 10px 14px;
       border-radius: 10px;
-      background: rgba(12, 73, 138, 0.92);
-      border: 1px solid rgba(178, 238, 250, 0.35);
-      backdrop-filter: blur(6px);
+      background: var(--cth-deep-blue);
+      border: 2px solid var(--cth-light-cyan);
     }
     .logo-shield img.cth-logo {
       height: 32px;
@@ -87,6 +86,10 @@ FORM_HTML = """<!DOCTYPE html>
     .lang-toggle a.active {
       border-color: var(--cth-deep-blue);
       background: var(--cth-light-cyan);
+    }
+    .lang-toggle a:focus-visible {
+      outline: 3px solid var(--cth-sky-blue);
+      outline-offset: 2px;
     }
     .header-title-bar {
       background: var(--cth-deep-blue);
@@ -235,6 +238,10 @@ FORM_HTML = """<!DOCTYPE html>
       margin-left: auto;
       margin-right: auto;
     }
+    .site-footer .photo-credit a {
+      color: var(--cth-deep-blue);
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
@@ -278,7 +285,7 @@ FORM_HTML = """<!DOCTYPE html>
 
       <label for="email">{% if ui_lang == 'en' %}Email{% else %}Correo electrónico{% endif %} *</label>
       <input type="email" id="email" name="email" required autocomplete="email"
-        placeholder="founder@company.com"
+        placeholder="{% if ui_lang == 'en' %}founder@company.com{% else %}fundador@empresa.com{% endif %}"
         value="{{ email or '' }}">
 
       <label for="phone">{% if ui_lang == 'en' %}Phone{% else %}Teléfono{% endif %} *</label>
@@ -469,7 +476,7 @@ FORM_HTML = """<!DOCTYPE html>
     <footer class="site-footer">
       CLEANTECHHUB INTERNATIONAL S.L.
       <p class="tagline">Inspira. Actúa. Transforma.</p>
-      <p class="photo-credit">{% if ui_lang == 'en' %}Hero photo: Valle del Cocora, Colombia — Ricardo Gonzalez Arango, Wikimedia Commons (CC BY-SA 4.0).{% else %}Foto del encabezado: Valle del Cocora, Colombia — Ricardo Gonzalez Arango, Wikimedia Commons (CC BY-SA 4.0).{% endif %}</p>
+      <p class="photo-credit">{% if ui_lang == 'en' %}Hero photo: Valle del Cocora, Colombia — <a href="https://commons.wikimedia.org/wiki/File:Cocora_Valley.jpg" rel="noopener noreferrer" target="_blank">Cocora Valley</a> by Ricardo Gonzalez Arango (cropped and resized); <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer" target="_blank">CC BY-SA 4.0</a>.{% else %}Foto del encabezado: Valle del Cocora, Colombia — <a href="https://commons.wikimedia.org/wiki/File:Cocora_Valley.jpg" rel="noopener noreferrer" target="_blank">Cocora Valley</a> de Ricardo Gonzalez Arango (recortada y redimensionada); <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer" target="_blank">CC BY-SA 4.0</a>.{% endif %}</p>
     </footer>
   </main>
 </body>
