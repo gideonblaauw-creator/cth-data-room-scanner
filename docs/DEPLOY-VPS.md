@@ -50,7 +50,9 @@ Required for all deployments:
 
 ### Agent mode (`DATAROOM_AI_MODE=agent`)
 
-No `ANTHROPIC_API_KEY` or Google service account on the VPS worker. The worker POSTs each submission to a Cursor/Grok agent webhook; the agent crawls Drive, scores, uploads the report, and POSTs results back.
+No `ANTHROPIC_API_KEY` on the VPS worker. The worker POSTs each submission to a Cursor/Grok agent webhook; the agent crawls Drive, scores, uploads the report, and POSTs results back.
+
+`GOOGLE_APPLICATION_CREDENTIALS` is still required on the worker (read-only Drive scope is enough) so the callback path can grant **reader** on the returned `report_url` to the founder contact and `DATAROOM_SHARE_WITH_EMAIL` via `permissions.create` (`sendNotificationEmail=false`).
 
 | Variable | Notes |
 |----------|--------|
@@ -59,7 +61,10 @@ No `ANTHROPIC_API_KEY` or Google service account on the VPS worker. The worker P
 | `DATAROOM_CALLBACK_TOKEN` | Bearer token required on inbound `POST …/api/internal/result/<submission_id>` |
 | `DATAROOM_AGENT_TIMEOUT_MINUTES` | Optional; default `120` — fail job if no callback |
 | `DATAROOM_PUBLIC_BASE_URL` | Optional; default `https://apps.cleantechhub.net` (used to build callback URLs) |
-| `DATAROOM_SHARE_WITH_EMAIL` | Optional; shown on the form as an alternate share target (view only) |
+| `DATAROOM_SHARE_WITH_EMAIL` | Optional; CTH operator inbox — also receives **reader** on the generated report via Drive API (no notification email) |
+| `DATAROOM_SHARE_WITH_FOUNDER` | Optional; default `true` — grant **reader** on the report URL to the submission `contact` when it is a valid email |
+
+After the agent callback (or in-process upload), the worker uses the service account to call Drive `permissions.create` on the `report_url` resource (`sendNotificationEmail=false`). Founders open the report from the status page link; failures are logged and surfaced as a short non-sensitive note on the status page without failing the job.
 
 **Outbound webhook** (`POST` to `DATAROOM_AGENT_WEBHOOK_URL`, header `Authorization: Bearer <DATAROOM_AGENT_WEBHOOK_SECRET>`, JSON body):
 

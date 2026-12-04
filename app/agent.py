@@ -19,6 +19,7 @@ from rq.job import Job
 from scanner import config
 from scanner.crawl import extract_folder_id
 from scanner.render import render_report, save_html, slugify
+from scanner.report_share import share_report_resource
 from scanner.score_runner import _normalize_scoring
 
 logger = logging.getLogger(__name__)
@@ -371,10 +372,12 @@ def finalize_agent_success(
     scoring: dict[str, Any],
     report_url: str,
     lang: str,
+    founder_email: str | None = None,
     redis_conn=None,
 ) -> dict[str, Any]:
     company_name = scoring.get("company", {}).get("name", "Company")
     html_path, pdf_path = _render_from_scoring(scoring, lang=lang)
+    share_outcome = share_report_resource(report_url, founder_email=founder_email)
     overall = scoring.get("overall", {})
     payload = {
         "summary": _build_summary(
@@ -398,6 +401,9 @@ def finalize_agent_success(
     job.meta[META_AGENT_STATE] = AGENT_STATE_COMPLETED
     job.meta["callback_processed"] = True
     job.meta["report_url"] = report_url
+    share_note = share_outcome.status_note(lang=lang)
+    if isinstance(share_note, str) and share_note.strip():
+        job.meta["share_status_note"] = share_note.strip()
     job.meta[META_AGENT_RESULT] = payload
     job.save_meta()
     if redis_conn is not None:
@@ -448,11 +454,13 @@ def process_agent_callback(
         scan_date,
         folder_id,
     )
+    submission_meta = (job.meta or {}).get("submission") or {}
     payload = finalize_agent_success(
         job,
         scoring=scoring,
         report_url=report_url or "",
         lang=lang,
+        founder_email=str(submission_meta.get("contact") or "") or None,
         redis_conn=redis_conn,
     )
     notify_complete(

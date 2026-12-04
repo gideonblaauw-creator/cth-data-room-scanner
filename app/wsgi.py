@@ -15,11 +15,16 @@ class ScriptNameMiddleware:
         self.script_name = script_name.rstrip("/") if script_name else ""
 
     def __call__(self, environ, start_response):
-        if self.script_name:
-            environ["SCRIPT_NAME"] = self.script_name
+        prefix = self.script_name
+        if not prefix:
+            header = (environ.get("HTTP_X_FORWARDED_PREFIX") or "").strip()
+            if header:
+                prefix = header.rstrip("/")
+        if prefix:
+            environ["SCRIPT_NAME"] = prefix
             path = environ.get("PATH_INFO") or ""
-            if path == self.script_name:
+            if path == prefix:
                 environ["PATH_INFO"] = "/"
-            elif path.startswith(self.script_name + "/"):
-                environ["PATH_INFO"] = path[len(self.script_name) :] or "/"
+            elif path.startswith(prefix + "/"):
+                environ["PATH_INFO"] = path[len(prefix) :] or "/"
         return self.app(environ, start_response)

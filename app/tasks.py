@@ -54,10 +54,19 @@ def run_scan_job(
         company_name=company_name,
         lang=lang,
         context_notes=context_notes,
+        contact=contact,
     )
     try:
         result = run_scan(req)
         logger.info(result.summary())
+        from scanner.report_share import ReportShareResult
+
+        share_note = None
+        if result.share_warnings:
+            share_note = ReportShareResult(
+                warnings=result.share_warnings
+            ).status_note(lang=lang)
+
         payload = {
             "summary": result.summary(),
             "company_name": result.company_name,
@@ -67,8 +76,17 @@ def run_scan_job(
             "html_path": result.html_path,
             "pdf_path": result.pdf_path,
             "drive_folder_url": result.drive_folder_url,
+            "report_url": result.report_url or result.drive_folder_url,
             "errors": result.errors,
         }
+        job = get_current_job()
+        if job:
+            job.meta = job.meta or {}
+            if result.report_url:
+                job.meta["report_url"] = result.report_url
+            if share_note:
+                job.meta["share_status_note"] = share_note
+            job.save_meta()
         notify_job_finished(
             company_name=result.company_name,
             job_id=job_id,

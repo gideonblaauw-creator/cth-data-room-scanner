@@ -42,6 +42,13 @@ DATAROOM_PUBLIC_BASE_URL = os.getenv(
     "DATAROOM_PUBLIC_BASE_URL", "https://apps.cleantechhub.net"
 ).strip()
 DATAROOM_SHARE_WITH_EMAIL = os.getenv("DATAROOM_SHARE_WITH_EMAIL", "").strip()
+_DATAROOM_SHARE_WITH_FOUNDER_RAW = os.getenv("DATAROOM_SHARE_WITH_FOUNDER", "true")
+DATAROOM_SHARE_WITH_FOUNDER = _DATAROOM_SHARE_WITH_FOUNDER_RAW.strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
 
 # HTTP app
 APP_HOST = os.getenv("APP_HOST", "127.0.0.1")
