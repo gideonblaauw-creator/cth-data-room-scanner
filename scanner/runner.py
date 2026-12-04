@@ -24,6 +24,7 @@ from scanner.crawl import crawl_folder, extract_folder_id
 from scanner.pdf import convert as pdf_convert
 from scanner.render import render_report, save_html, slugify
 from scanner.score_runner import load_becaps_fixture, score_data_room
+from scanner.report_share import ReportShareResult
 from scanner.upload import upload_report
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ class ScanRequest:
     company_name: str
     lang: str = "es"
     context_notes: str = ""
+    contact: str = ""
     dry_run: bool = False
     skip_upload: bool = False
     skip_crawl: bool = False
@@ -51,6 +53,8 @@ class ScanResult:
     pdf_path: str | None
     drive_folder_url: str | None = None
     errors: list[str] = field(default_factory=list)
+    share_warnings: list[str] = field(default_factory=list)
+    report_url: str | None = None
 
     def summary(self) -> str:
         lines = [
@@ -124,13 +128,21 @@ def run_scan(req: ScanRequest) -> ScanResult:
 
     # Step 6 — Upload to Drive
     drive_url = None
+    upload_result: dict[str, str] | None = None
+    share_outcome = ReportShareResult()
     if not req.skip_upload and not req.dry_run:
         try:
             logger.info("runner: uploading to Drive folder %s", DRIVE_REPORTS_FOLDER_ID)
-            upload_result = upload_report(
-                html_path, pdf_path, slug, scan_date
+            upload_result, share_outcome = upload_report(
+                html_path,
+                pdf_path,
+                slug,
+                scan_date,
+                founder_email=req.contact or None,
             )
             drive_url = upload_result["folder_url"]
+            if share_outcome.warnings:
+                errors.append("drive_share_partial")
         except Exception as exc:
             errors.append(f"Drive upload failed: {exc}")
             logger.exception("runner: upload failed")
@@ -147,5 +159,7 @@ def run_scan(req: ScanRequest) -> ScanResult:
         html_path=html_path,
         pdf_path=pdf_path,
         drive_folder_url=drive_url,
+        report_url=upload_result["html_url"] if upload_result else None,
         errors=errors,
+        share_warnings=share_outcome.warnings,
     )

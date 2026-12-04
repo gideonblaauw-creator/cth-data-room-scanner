@@ -20,14 +20,17 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.agent import (
     agent_error_message,
-    agent_result_summary,
-    agent_status_for_display,
     agent_env_configured,
     apply_agent_timeout_for_job,
     is_agent_mode,
     process_agent_callback,
     sweep_agent_timeouts,
     verify_callback_auth,
+)
+from app.status_display import (
+    agent_status_key,
+    build_status_context,
+    sanitize_user_error,
 )
 from app.wsgi import ScriptNameMiddleware
 from scanner import config as scanner_config
@@ -93,6 +96,11 @@ FORM_HTML = """<!DOCTYPE html>
       color: #4a5568;
     }
     .share-hint h2 { font-size: 0.9rem; margin-bottom: 8px; color: var(--cth-dark); }
+    .report-link {
+      display: inline-block; margin: 12px 0 8px; font-weight: 600; color: var(--cth-primary);
+    }
+    .result-lines { margin: 8px 0 0; padding-left: 1.1rem; font-size: 0.9rem; }
+    .status-note { margin-top: 10px; font-size: 0.85rem; color: #4a5568; }
     footer { margin-top: 40px; text-align: center; font-size: 0.75rem; color: #a0aec0; }
   </style>
 </head>
@@ -141,13 +149,21 @@ FORM_HTML = """<!DOCTYPE html>
     <div class="status">
       <h2>Estado del escaneo</h2>
       <p>Job ID: <code>{{ job_id }}</code>
-        <span class="badge badge-{{ status }}">{{ status }}</span>
+        <span class="badge badge-{{ status_css }}">{{ status_label }}</span>
       </p>
-      {% if result %}
-      <pre>{{ result }}</pre>
+      {% if report_link %}
+      <p><a class="report-link" href="{{ report_link }}" rel="noopener noreferrer" target="_blank">Open your report</a></p>
+      {% endif %}
+      {% if result_lines %}
+      <ul class="result-lines">
+        {% for line in result_lines %}<li>{{ line }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+      {% if share_note %}
+      <p class="status-note" role="status">{{ share_note }}</p>
       {% endif %}
       {% if error %}
-      <pre style="color:#991B1B">{{ error }}</pre>
+      <p style="color:#991B1B; margin-top:8px;">{{ error }}</p>
       {% endif %}
       <p style="margin-top:12px"><a href="{{ url_for('job_status', job_id=job_id) }}">Actualizar estado</a></p>
     </div>
@@ -335,33 +351,52 @@ def create_app() -> Flask:
             job = Job.fetch(job_id, connection=redis_conn)
         except Exception:
             return render_template_string(
-                FORM_HTML, job_id=job_id, status="failed", error="Job not found"
+                FORM_HTML,
+                job_id=job_id,
+                drive_share_hint=_drive_share_hint_html(),
+                status="failed",
+                status_label="Could not complete",
+                status_css="failed",
+                report_link=None,
+                result_lines=[],
+                share_note=None,
+                error="Job not found",
             )
 
         sweep_agent_timeouts(redis_conn)
         apply_agent_timeout_for_job(job, redis_conn)
         job.refresh()
 
-        agent_ui = agent_status_for_display(job)
-        status = agent_ui or _job_status_label(job.get_status())
-        result = agent_result_summary(job)
+        rq_result = job.result if job.is_finished else None
+        raw_status = _job_status_label(job.get_status())
+        status_key = agent_status_key(job, raw_status if raw_status else "queued")
+        result_text = None
         error = agent_error_message(job)
 
-        if result is None and error is None:
-            if job.is_finished and not agent_ui:
-                rq_result = job.result
-                if isinstance(rq_result, dict):
-                    result = rq_result.get("summary", str(rq_result))
-                elif rq_result is not None:
-                    result = str(rq_result)
-            elif job.is_failed:
-                error = _format_job_error(
-                    str(job.exc_info) if job.exc_info else None,
-                    job.meta or {},
-                )
+        if error is None and job.is_failed:
+            error = _format_job_error(
+                str(job.exc_info) if job.exc_info else None,
+                job.meta or {},
+            )
+        if error:
+            error = sanitize_user_error(error)
+
+        if isinstance(rq_result, dict):
+            result_text = rq_result.get("summary")
+
+        ctx = build_status_context(
+            job,
+            status_key=status_key,
+            result_text=result_text,
+            error_text=error,
+            rq_result=rq_result,
+        )
 
         return render_template_string(
-            FORM_HTML, job_id=job_id, status=status, result=result, error=error
+            FORM_HTML,
+            job_id=job_id,
+            drive_share_hint=_drive_share_hint_html(),
+            **ctx,
         )
 
     @app.route("/health")

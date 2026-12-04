@@ -18,6 +18,7 @@ from scanner.config import (
     assert_not_becaps_folder,
 )
 from scanner.drive_client import DriveClient
+from scanner.report_share import ReportShareResult, share_report_resource
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,8 @@ def upload_report(
     *,
     reports_folder_id: str | None = None,
     drive: DriveClient | None = None,
-) -> dict[str, str]:
+    founder_email: str | None = None,
+) -> tuple[dict[str, str], ReportShareResult]:
     """
     Upload HTML (+ optional PDF) to Drive under Reports/{YYYY-MM}/{slug}/.
     Returns dict with folder_id, html_file_id, pdf_file_id (if uploaded).
@@ -76,4 +78,9 @@ def upload_report(
         logger.warning("upload: PDF not found at %s — HTML only uploaded", pdf_path)
 
     logger.info("upload: reports → %s", result["folder_url"])
-    return result
+
+    share_target = result["html_url"]
+    share_outcome = share_report_resource(
+        share_target, founder_email=founder_email, drive=client
+    )
+    return result, share_outcome

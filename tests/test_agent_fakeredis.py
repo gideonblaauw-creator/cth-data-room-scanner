@@ -103,7 +103,7 @@ class TestAgentFakeredisIntegration:
         app = create_app()
         with patch("app.notify.send_mail", return_value=True), patch(
             "scanner.pdf.convert", return_value=False
-        ):
+        ), patch("app.agent.share_report_resource", return_value=__import__("scanner.report_share", fromlist=["ReportShareResult"]).ReportShareResult()):
             client = app.test_client()
             res = client.post(
                 "/dataroom/api/internal/result/cb-job-1",
@@ -131,9 +131,12 @@ class TestAgentFakeredisIntegration:
         app = create_app()
         headers = {"Authorization": "Bearer callback-token"}
         body = _callback_body("idem-job")
+        _share_ok = __import__(
+            "scanner.report_share", fromlist=["ReportShareResult"]
+        ).ReportShareResult()
         with patch("app.notify.send_mail", return_value=True) as mail_mock, patch(
             "scanner.pdf.convert", return_value=False
-        ):
+        ), patch("app.agent.share_report_resource", return_value=_share_ok):
             client = app.test_client()
             assert client.post(
                 "/dataroom/api/internal/result/idem-job", json=body, headers=headers
@@ -169,7 +172,7 @@ class TestAgentFakeredisIntegration:
         app = create_app()
         with patch("app.notify.send_mail", return_value=True), patch(
             "scanner.pdf.convert", return_value=False
-        ):
+        ), patch("app.agent.share_report_resource", return_value=__import__("scanner.report_share", fromlist=["ReportShareResult"]).ReportShareResult()):
             client = app.test_client()
             client.post(
                 "/dataroom/api/internal/result/status-job",
@@ -180,4 +183,5 @@ class TestAgentFakeredisIntegration:
 
         assert res.status_code == 200
         assert "badge-finished" in res.text
-        assert "Integration Co" in res.text or "3.5" in res.text
+        assert "Report ready" in res.text
+        assert "Open your report" in res.text

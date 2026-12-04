@@ -141,6 +141,10 @@ All paths are env-driven — no hardcoded `/opt/cth-data-room-scanner`.
 | `ANTHROPIC_API_KEY` | — | LLM scoring |
 | `REDIS_URL` | `redis://redis:6379/0` | Job queue |
 | `SELLER_LEGAL_NAME` | `CLEANTECHHUB INTERNATIONAL S.L.` | Report footer |
+| `DATAROOM_SHARE_WITH_FOUNDER` | `true` | Grant founder contact reader on report (`sendNotificationEmail=false`) |
+| `DATAROOM_SHARE_WITH_EMAIL` | — | Optional CTH operator email — reader on report + form hint |
+
+Report sharing (agent callback or in-process upload) uses the service account to add **reader** permissions on the Drive file or folder behind `report_url`. Drive does not email the founder; they use **Open your report** on the job status page.
 
 ### Secrets (SOPS+age)
 

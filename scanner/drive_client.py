@@ -170,3 +170,58 @@ class DriveClient:
             .execute()
         )
         return created["id"]
+
+    def list_permissions(self, file_id: str) -> list[dict[str, Any]]:
+        """List permissions on a file or folder (shared drives supported)."""
+        items: list[dict[str, Any]] = []
+        page_token = None
+        while True:
+            resp = (
+                self._service.permissions()
+                .list(
+                    fileId=file_id,
+                    fields="nextPageToken,permissions(emailAddress,role,type)",
+                    pageSize=100,
+                    supportsAllDrives=True,
+                    pageToken=page_token,
+                )
+                .execute()
+            )
+            items.extend(resp.get("permissions", []))
+            page_token = resp.get("nextPageToken")
+            if not page_token:
+                break
+        return items
+
+    def _has_reader_access(self, file_id: str, email: str) -> bool:
+        normalized = email.strip().lower()
+        reader_roles = {"reader", "commenter", "writer", "fileOrganizer", "organizer", "owner"}
+        for perm in self.list_permissions(file_id):
+            if perm.get("type") != "user":
+                continue
+            addr = (perm.get("emailAddress") or "").strip().lower()
+            if addr == normalized and perm.get("role") in reader_roles:
+                return True
+        return False
+
+    def ensure_reader_permission(self, file_id: str, email: str) -> bool:
+        """
+        Grant reader access to email if not already present.
+        Returns True if a new permission was created.
+        """
+        normalized = email.strip().lower()
+        if self._has_reader_access(file_id, normalized):
+            return False
+
+        body = {
+            "type": "user",
+            "role": "reader",
+            "emailAddress": normalized,
+        }
+        self._service.permissions().create(
+            fileId=file_id,
+            body=body,
+            sendNotificationEmail=False,
+            supportsAllDrives=True,
+        ).execute()
+        return True

@@ -167,6 +167,12 @@ class TestCallbackRoute:
             patch("app.main.Job") as job_cls,
             patch("app.notify.send_mail", return_value=True),
             patch("scanner.pdf.convert", return_value=False),
+            patch(
+                "app.agent.share_report_resource",
+                return_value=__import__(
+                    "scanner.report_share", fromlist=["ReportShareResult"]
+                ).ReportShareResult(),
+            ),
         ):
             job_cls.fetch.return_value = fake_job
             client = app_agent.test_client()
