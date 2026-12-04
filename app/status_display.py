@@ -124,6 +124,32 @@ def share_note_from_job(job: Job) -> str | None:
     return None
 
 
+def mask_email_for_display(email: str) -> str:
+    text = (email or "").strip()
+    if not text or "@" not in text:
+        return "***"
+    local, _, domain = text.partition("@")
+    if len(local) <= 1:
+        masked_local = "*"
+    else:
+        masked_local = f"{local[0]}***"
+    return f"{masked_local}@{domain}"
+
+
+def mask_phone_for_display(phone: str) -> str:
+    normalized = re.sub(r"[\s().-]", "", (phone or "").strip())
+    if not normalized.startswith("+"):
+        digits = re.sub(r"\D", "", normalized)
+        if len(digits) < 4:
+            return "+***"
+        return f"+*** *** {digits[-4:]}"
+    digits = normalized[1:]
+    if len(digits) < 4:
+        return "+***"
+    country = digits[:2]
+    return f"+{country} *** *** {digits[-4:]}"
+
+
 def _submission_contact_lines(job: Job) -> list[str]:
     submission = (job.meta or {}).get("submission") or {}
     lines: list[str] = []
@@ -133,11 +159,9 @@ def _submission_contact_lines(job: Job) -> list[str]:
     if name:
         lines.append(f"Contact: {name}")
     if email:
-        lines.append(f"Email: {email}")
+        lines.append(f"Email: {mask_email_for_display(str(email))}")
     if phone:
-        lines.append(f"Phone: {phone}")
-    if not lines and submission.get("contact"):
-        lines.append(f"Contact: {submission.get('contact')}")
+        lines.append(f"Phone: {mask_phone_for_display(str(phone))}")
     source = submission.get("source_mode")
     if source == "upload":
         lines.append("Source: uploaded files")

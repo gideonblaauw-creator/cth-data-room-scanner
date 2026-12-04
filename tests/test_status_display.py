@@ -33,6 +33,35 @@ def test_sanitize_internal_errors():
     assert "contact CTH" in sanitize_user_error('File "/app/worker.py", line 9')
 
 
+def test_mask_email_and_phone():
+    from app.status_display import mask_email_for_display, mask_phone_for_display
+
+    assert mask_email_for_display("gideon@cleantechhub.net") == "g***@cleantechhub.net"
+    assert "***" in mask_phone_for_display("+573001234567")
+
+
+def test_submission_lines_mask_pii():
+    from unittest.mock import MagicMock
+
+    from app.status_display import build_status_context
+
+    job = MagicMock()
+    job.meta = {
+        "submission": {
+            "full_name": "Ada Lovelace",
+            "email": "ada@fixture.test",
+            "phone": "+573001234567",
+            "source_mode": "drive",
+        }
+    }
+    ctx = build_status_context(job, status_key="started", result_text=None, error_text=None)
+    joined = " ".join(ctx["result_lines"])
+    assert "ada@fixture.test" not in joined
+    assert "+573001234567" not in joined
+    assert "Ada Lovelace" in joined
+    assert "@" in joined
+
+
 def test_build_status_context_report_link():
     job = MagicMock()
     job.meta = {

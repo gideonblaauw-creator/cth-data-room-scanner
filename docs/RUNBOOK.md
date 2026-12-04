@@ -20,7 +20,7 @@ There is no SQL database. Submissions live in **RQ job metadata** (`job.meta["su
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `MAX_UPLOAD_BYTES` | `52428800` | Flask `MAX_CONTENT_LENGTH` |
+| `MAX_UPLOAD_BYTES` | `52428800` | Flask `MAX_CONTENT_LENGTH` — **on the VPS, change legacy `.env` value `1048576` → `52428800` before enabling file uploads** |
 | `MAX_UPLOAD_FILE_BYTES` | `26214400` | Per-file validation |
 | `UPLOAD_DATA_DIR` | `{OUTPUT_DIR}/uploads` | On-disk storage per job |
 | `UPLOAD_URL_TTL_SECONDS` | `604800` | Signed URL lifetime for agent downloads |
@@ -44,7 +44,7 @@ Ensure `web` and `worker` share the same volume mount for `OUTPUT_DIR` / `UPLOAD
 2. **Form fields** — submit a test job (Drive or upload). Confirm notification email lists full name, email, and phone.
 3. **Worker payload (agent mode)** — inspect outbound webhook JSON: `full_name`, `email`, `phone`, `source`, and `uploaded_files[]` with HMAC-signed `url` values when using uploads.
 4. **Signed download** — `curl -I` one signed URL from the webhook; expect `200` before `exp` lapses.
-5. **Review protocol** — status page shows contact lines; finished jobs show report link; founder share uses submitter **email** when valid.
+5. **Review protocol** — status page shows **masked** email/phone and contact name only; finished jobs show report link; founder share uses submitter **email** when valid (full PII in SMTP/webhook only).
 6. **Persistence** — uploaded files remain under `UPLOAD_DATA_DIR/{job_id}/` until operators prune; scan HTML/PDF under `OUTPUT_DIR`.
 
 ## Related docs

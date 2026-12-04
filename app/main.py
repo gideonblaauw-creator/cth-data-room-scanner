@@ -41,8 +41,10 @@ from app.submission_files import (
     save_job_uploads,
     verify_signed_upload,
 )
+from app.submission_meta import build_submission_record, persist_submission_on_job
 from app.validation import (
     legacy_contact_display,
+    normalize_phone_e164,
     validate_email,
     validate_full_name,
     validate_phone,
@@ -135,6 +137,7 @@ def _apply_proxy_and_prefix_middleware(app: Flask, application_root: str) -> Non
 
 
 def create_app() -> Flask:
+    scanner_config.assert_upload_signing_ready()
     application_root = scanner_config.APPLICATION_ROOT
     app = Flask(__name__, static_folder="static", static_url_path="/static")
     app.config["MAX_CONTENT_LENGTH"] = scanner_config.MAX_UPLOAD_BYTES
@@ -224,6 +227,7 @@ def create_app() -> Flask:
         ):
             if err:
                 return render_error(err)
+        phone = normalize_phone_e164(phone)
 
         uploads = request.files.getlist("dataroom_files")
         has_files = any(f and f.filename for f in uploads)
@@ -253,6 +257,7 @@ def create_app() -> Flask:
         from app.tasks import run_scan_job
 
         job_id = str(uuid.uuid4())
+        saved: list[dict] = []
         if source_mode == "upload":
             saved, upload_err = save_job_uploads(job_id, uploads)
             if upload_err:
@@ -263,6 +268,19 @@ def create_app() -> Flask:
             email=email,
             phone=phone,
             contact=legacy_contact,
+        )
+        submission_record = build_submission_record(
+            company_name=company_name,
+            full_name=full_name,
+            email=email,
+            phone=phone,
+            contact=combined_contact,
+            drive_url=drive_url,
+            lang=lang,
+            context_notes=context_notes,
+            source_mode=source_mode,
+            upload_file_names=[item["name"] for item in saved],
+            upload_folder_id=f"upload:{job_id}" if source_mode == "upload" else None,
         )
         job_timeout = (
             _agent_job_timeout_spec() if is_agent_mode() else "30m"
@@ -282,6 +300,7 @@ def create_app() -> Flask:
             result_ttl=86400,
             job_id=job_id,
         )
+        persist_submission_on_job(job, submission_record)
         notify_submission(
             company_name=company_name,
             contact=combined_contact,

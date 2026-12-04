@@ -229,7 +229,7 @@ FORM_HTML = """<!DOCTYPE html>
       <a href="{{ url_for('index', ui_lang='es') }}" class="{% if (ui_lang or 'es') == 'es' %}active{% endif %}">ES</a>
       <a href="{{ url_for('index', ui_lang='en') }}" class="{% if ui_lang == 'en' %}active{% endif %}">EN</a>
     </div>
-    <form method="POST" action="{{ url_for('submit_scan') }}" enctype="multipart/form-data" novalidate id="scan-form">
+    <form method="POST" action="{{ url_for('submit_scan') }}" enctype="multipart/form-data" id="scan-form">
       <input type="hidden" name="ui_lang" value="{{ ui_lang or 'es' }}">
       <input type="hidden" name="source_mode" id="source_mode" value="{{ source_mode or 'drive' }}">
 
@@ -250,7 +250,7 @@ FORM_HTML = """<!DOCTYPE html>
       <input type="tel" id="phone" name="phone" required autocomplete="tel"
         placeholder="+57 300 000 0000"
         value="{{ phone or '' }}">
-      <p class="field-hint">{% if ui_lang == 'en' %}International format allowed (e.g. +57 300 000 0000){% else %}Formato internacional (ej. +57 300 000 0000){% endif %}</p>
+      <p class="field-hint">{% if ui_lang == 'en' %}E.164 international format (e.g. +57 300 000 0000){% else %}Formato E.164 internacional (ej. +57 300 000 0000){% endif %}</p>
 
       <fieldset style="border:none;padding:0;margin:0 0 8px;">
         <legend style="font-weight:700;font-size:0.85rem;margin-bottom:8px;color:var(--cth-deep-blue);">

@@ -22,11 +22,74 @@ from app.agent import (
 )
 from app.notify import format_worker_error, notify_job_failed, notify_job_finished
 from app.submission_files import job_upload_dir, signed_file_refs
+from app.submission_meta import build_submission_record, merge_submission_on_job, persist_submission_on_job
 from app.validation import legacy_contact_display
 from scanner.config import REDIS_URL
 from scanner.runner import ScanRequest, run_scan
 
 logger = logging.getLogger(__name__)
+
+
+def _upload_file_names(job_id: str) -> list[str]:
+    try:
+        return sorted(
+            p.name for p in job_upload_dir(job_id).iterdir() if p.is_file()
+        )
+    except Exception:
+        return []
+
+
+def _ensure_submission_meta(
+    job,
+    *,
+    job_id: str,
+    company_name: str,
+    full_name: str,
+    email: str,
+    phone: str,
+    contact: str,
+    drive_url: str,
+    lang: str,
+    context_notes: str,
+    source_mode: str,
+) -> dict:
+    """Ensure job.meta['submission'] exists (enqueue should have set it)."""
+    if not job:
+        return build_submission_record(
+            company_name=company_name,
+            full_name=full_name,
+            email=email,
+            phone=phone,
+            contact=contact,
+            drive_url=drive_url,
+            lang=lang,
+            context_notes=context_notes,
+            source_mode=source_mode,
+            upload_file_names=_upload_file_names(job_id) if source_mode == "upload" else [],
+            upload_folder_id=f"upload:{job_id}" if source_mode == "upload" else None,
+        )
+    existing = (job.meta or {}).get("submission")
+    if existing:
+        if source_mode == "upload":
+            names = _upload_file_names(job_id)
+            if names and existing.get("upload_file_names") != names:
+                return merge_submission_on_job(job, {"upload_file_names": names})
+        return existing
+    record = build_submission_record(
+        company_name=company_name,
+        full_name=full_name,
+        email=email,
+        phone=phone,
+        contact=contact,
+        drive_url=drive_url,
+        lang=lang,
+        context_notes=context_notes,
+        source_mode=source_mode,
+        upload_file_names=_upload_file_names(job_id) if source_mode == "upload" else [],
+        upload_folder_id=f"upload:{job_id}" if source_mode == "upload" else None,
+    )
+    persist_submission_on_job(job, record)
+    return record
 
 
 def run_scan_job(
@@ -51,6 +114,20 @@ def run_scan_job(
         contact=contact,
     )
     founder_share_email = email or (contact if "@" in (contact or "") else "")
+
+    _ensure_submission_meta(
+        job,
+        job_id=job_id,
+        company_name=company_name,
+        full_name=full_name,
+        email=email,
+        phone=phone,
+        contact=combined_contact,
+        drive_url=drive_url,
+        lang=lang,
+        context_notes=context_notes,
+        source_mode=source_mode,
+    )
 
     if is_agent_mode():
         return _run_agent_scan_job(
@@ -177,25 +254,15 @@ def _run_agent_scan_job(
         uploaded_payload = signed_file_refs(job_id, saved)
 
     job.meta = job.meta or {}
-    job.meta.update(
+    job.meta[META_AGENT_DISPATCHED_AT] = time.time()
+    merge_submission_on_job(
+        job,
         {
-            META_AGENT_DISPATCHED_AT: time.time(),
-            "submission": {
-                "company_name": company_name,
-                "contact": contact,
-                "full_name": full_name,
-                "email": email,
-                "phone": phone,
-                "drive_url": drive_url,
-                "lang": lang,
-                "context_notes": context_notes,
-                "source_mode": source_mode,
-                "upload_folder_id": upload_folder_id,
-                "uploaded_files": uploaded_payload,
-            },
-        }
+            "upload_folder_id": upload_folder_id,
+            "uploaded_files": uploaded_payload,
+            "upload_file_names": [f["name"] for f in uploaded_payload] if uploaded_payload else [],
+        },
     )
-    job.save_meta()
 
     try:
         dispatch_agent_scan(

@@ -8,8 +8,7 @@ _EMAIL_RE = re.compile(
     r"^[^\s@]+@[^\s@]+\.[^\s@]+$",
     re.IGNORECASE,
 )
-# International phone: optional +, digits, spaces, dashes, parens; 8–20 digit chars
-_PHONE_DIGITS_RE = re.compile(r"^\+?[\d\s().-]{8,24}$")
+_E164_RE = re.compile(r"^\+[1-9]\d{7,14}$")
 
 
 def validate_full_name(value: str) -> str | None:
@@ -30,18 +29,26 @@ def validate_email(value: str) -> str | None:
     return None
 
 
+def normalize_phone_e164(value: str) -> str:
+    """Strip spaces, dashes, and parentheses; keep leading +."""
+    return re.sub(r"[\s().-]", "", (value or "").strip())
+
+
 def validate_phone(value: str) -> str | None:
     text = (value or "").strip()
     if not text:
         return "Indica un teléfono válido. / Enter a valid phone number."
-    if not _PHONE_DIGITS_RE.match(text):
+    normalized = normalize_phone_e164(text)
+    if not normalized.startswith("+"):
         return (
-            "Teléfono no válido (usa formato internacional, ej. +57 300 000 0000). "
-            "/ Invalid phone (use international format, e.g. +57 300 000 0000)."
+            "Teléfono no válido (formato E.164, ej. +57 300 000 0000). "
+            "/ Invalid phone (E.164 format, e.g. +57 300 000 0000)."
         )
-    digits = re.sub(r"\D", "", text)
-    if len(digits) < 8 or len(digits) > 15:
-        return "Teléfono debe tener entre 8 y 15 dígitos. / Phone must have 8–15 digits."
+    if not _E164_RE.match(normalized):
+        return (
+            "Teléfono no válido (formato E.164, ej. +57 300 000 0000). "
+            "/ Invalid phone (E.164 format, e.g. +57 300 000 0000)."
+        )
     return None
 
 

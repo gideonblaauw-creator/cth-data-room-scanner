@@ -92,6 +92,9 @@ MAX_UPLOAD_FILE_BYTES = int(
 UPLOAD_URL_TTL_SECONDS = int(os.getenv("UPLOAD_URL_TTL_SECONDS", str(7 * 24 * 3600)))
 UPLOAD_SIGNING_SECRET = os.getenv("UPLOAD_SIGNING_SECRET", "").strip()
 
+DATAROOM_ENV = os.getenv("DATAROOM_ENV", "").strip().lower()
+_DEV_UPLOAD_SIGNING_FALLBACK = "dev-insecure-upload-signing"
+
 # Seller legal entity (report footer)
 SELLER_LEGAL_NAME = os.getenv(
     "SELLER_LEGAL_NAME", "CLEANTECHHUB INTERNATIONAL S.L."
@@ -110,3 +113,41 @@ def assert_not_becaps_folder(folder_id: str, operation: str = "write") -> None:
 def ensure_output_dir() -> Path:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     return OUTPUT_DIR
+
+
+def is_production() -> bool:
+    return DATAROOM_ENV == "production"
+
+
+def upload_signing_configured() -> bool:
+    return bool(UPLOAD_SIGNING_SECRET or DATAROOM_CALLBACK_TOKEN)
+
+
+class UploadSigningNotConfiguredError(RuntimeError):
+    """Raised when signed upload URLs cannot be issued safely."""
+
+
+def upload_signing_secret_bytes() -> bytes:
+    """
+    HMAC secret for signed upload URLs.
+    Production requires UPLOAD_SIGNING_SECRET or DATAROOM_CALLBACK_TOKEN.
+    Dev/test may use an explicit insecure fallback.
+    """
+    secret = UPLOAD_SIGNING_SECRET or DATAROOM_CALLBACK_TOKEN
+    if secret:
+        return secret.encode("utf-8")
+    if is_production():
+        raise UploadSigningNotConfiguredError(
+            "UPLOAD_SIGNING_SECRET or DATAROOM_CALLBACK_TOKEN must be set when "
+            "DATAROOM_ENV=production"
+        )
+    return _DEV_UPLOAD_SIGNING_FALLBACK.encode("utf-8")
+
+
+def assert_upload_signing_ready() -> None:
+    """Call at app startup in production."""
+    if is_production() and not upload_signing_configured():
+        raise UploadSigningNotConfiguredError(
+            "Upload signing is not configured for production "
+            "(set UPLOAD_SIGNING_SECRET or DATAROOM_CALLBACK_TOKEN)"
+        )

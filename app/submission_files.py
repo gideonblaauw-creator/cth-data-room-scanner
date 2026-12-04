@@ -43,10 +43,7 @@ def job_upload_dir(job_id: str) -> Path:
 
 
 def _signing_secret() -> bytes:
-    secret = config.UPLOAD_SIGNING_SECRET or config.DATAROOM_CALLBACK_TOKEN
-    if not secret:
-        secret = config.DATAROOM_AGENT_WEBHOOK_SECRET or "dev-insecure-upload-signing"
-    return secret.encode("utf-8")
+    return config.upload_signing_secret_bytes()
 
 
 def _signature(job_id: str, relative_name: str, exp: int) -> str:

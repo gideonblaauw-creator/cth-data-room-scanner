@@ -52,6 +52,7 @@ def app_at_root(mock_redis_queue, monkeypatch, tmp_path):
     monkeypatch.setattr(cfg, "DATAROOM_CALLBACK_TOKEN", "callback-token")
     monkeypatch.setattr(cfg, "DATAROOM_AI_MODE", "inprocess")
     monkeypatch.setattr(cfg, "ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(cfg, "DATAROOM_CALLBACK_TOKEN", "callback-token")
     monkeypatch.setattr(cfg, "GOOGLE_APPLICATION_CREDENTIALS", str(sa))
 
     from app.main import create_app
@@ -79,6 +80,9 @@ class TestFieldValidation:
         assert validate_email("ok@test.com") is None
         assert validate_phone("+1") is not None
         assert validate_phone("+57 300 000 0000") is None
+        from app.validation import normalize_phone_e164
+
+        assert normalize_phone_e164("+57 300 123 4567") == "+573001234567"
         assert validate_full_name("A") is not None
 
     def test_legacy_contact_display(self):
@@ -197,6 +201,63 @@ class TestWebhookPayload:
         assert captured["full_name"] == "Ada"
         assert captured["email"] == "ada@test.com"
         assert captured["uploaded_files"][0]["name"] == "a.pdf"
+
+
+class TestSignedUploadHttpRoute:
+    def test_valid_signature_serves_file(self, app_at_root, monkeypatch, tmp_path):
+        import scanner.config as cfg
+        import time
+
+        monkeypatch.setattr(cfg, "UPLOAD_DATA_DIR", tmp_path / "uploads")
+        monkeypatch.setattr(cfg, "DATAROOM_CALLBACK_TOKEN", "route-secret")
+        from app.submission_files import build_signed_upload_url, job_upload_dir
+
+        job_id = "http-job"
+        dest = job_upload_dir(job_id) / "deck.pdf"
+        dest.write_bytes(b"%PDF-1.4")
+        exp = int(time.time()) + 3600
+        from urllib.parse import urlparse
+
+        url = build_signed_upload_url(job_id, "deck.pdf", exp=exp)
+        parsed = urlparse(url)
+        req_path = parsed.path + "?" + parsed.query
+
+        res = app_at_root.test_client().get(req_path)
+        assert res.status_code == 200
+        assert res.data.startswith(b"%PDF")
+
+    def test_wrong_signature_401(self, app_at_root, monkeypatch, tmp_path):
+        import scanner.config as cfg
+        import time
+
+        monkeypatch.setattr(cfg, "UPLOAD_DATA_DIR", tmp_path / "uploads")
+        monkeypatch.setattr(cfg, "DATAROOM_CALLBACK_TOKEN", "route-secret")
+        from app.submission_files import job_upload_dir
+
+        job_id = "bad-sig-job"
+        (job_upload_dir(job_id) / "deck.pdf").write_bytes(b"x")
+        exp = int(time.time()) + 3600
+        client = app_at_root.test_client()
+        res = client.get(
+            f"/api/internal/uploads/{job_id}/deck.pdf?exp={exp}&sig=deadbeef"
+        )
+        assert res.status_code == 401
+
+    def test_expired_signature_401(self, app_at_root, monkeypatch, tmp_path):
+        import scanner.config as cfg
+
+        monkeypatch.setattr(cfg, "UPLOAD_DATA_DIR", tmp_path / "uploads")
+        monkeypatch.setattr(cfg, "DATAROOM_CALLBACK_TOKEN", "route-secret")
+        from app.submission_files import build_signed_upload_url, job_upload_dir
+
+        job_id = "exp-job"
+        (job_upload_dir(job_id) / "deck.pdf").write_bytes(b"x")
+        url = build_signed_upload_url(job_id, "deck.pdf", exp=1)
+        from urllib.parse import urlparse
+
+        parsed = urlparse(url)
+        res = app_at_root.test_client().get(parsed.path + "?" + parsed.query)
+        assert res.status_code == 401
 
 
 class TestLocalCrawl:
