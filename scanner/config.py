@@ -34,7 +34,13 @@ ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
 
 # HTTP app
 APP_HOST = os.getenv("APP_HOST", "127.0.0.1")
-APP_PORT = int(os.getenv("APP_PORT", "8080"))
+APP_PORT = int(os.getenv("PORT", os.getenv("APP_PORT", "8080")))
+
+_root = (os.getenv("APPLICATION_ROOT") or os.getenv("SCRIPT_NAME") or "").strip()
+_root = _root.rstrip("/")
+if _root and not _root.startswith("/"):
+    _root = f"/{_root}"
+APPLICATION_ROOT = _root
 
 # Redis / RQ
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")

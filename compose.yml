@@ -1,6 +1,6 @@
 # CTH Data Room Scanner — Compose stack for CTH Compose pod
 # Usage: docker compose up --build
-# Web UI: http://127.0.0.1:8080 (Caddy terminates TLS in production)
+# Web UI: http://127.0.0.1:${PORT:-8095} (production: behind Caddy at /dataroom)
 
 services:
   redis:
@@ -18,13 +18,15 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${PORT:-8095}:${PORT:-8095}"
     env_file:
       - .env
     environment:
       - REDIS_URL=redis://redis:6379/0
       - APP_HOST=0.0.0.0
-      - APP_PORT=8080
+      - PORT=${PORT:-8095}
+      - APP_PORT=${PORT:-8095}
+      - APPLICATION_ROOT=${APPLICATION_ROOT:-}
       - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
     volumes:
       - ./output:/app/output

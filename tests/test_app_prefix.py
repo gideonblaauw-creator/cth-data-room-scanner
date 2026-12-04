@@ -1,0 +1,97 @@
+"""Flask routes under APPLICATION_ROOT (/dataroom) and at site root."""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+@pytest.fixture
+def mock_redis_queue():
+    with (
+        patch("app.main.Redis") as redis_cls,
+        patch("app.main.Queue") as queue_cls,
+    ):
+        conn = MagicMock()
+        conn.ping.return_value = True
+        redis_cls.from_url.return_value = conn
+        queue = MagicMock()
+        queue_cls.return_value = queue
+        yield conn, queue
+
+
+@pytest.fixture
+def app_at_root(mock_redis_queue, monkeypatch):
+    monkeypatch.delenv("APPLICATION_ROOT", raising=False)
+    monkeypatch.delenv("SCRIPT_NAME", raising=False)
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+
+    import scanner.config as cfg
+
+    monkeypatch.setattr(cfg, "APPLICATION_ROOT", "")
+    monkeypatch.setattr(cfg, "REDIS_URL", "redis://localhost:6379/0")
+
+    from app.main import create_app
+
+    return create_app()
+
+
+@pytest.fixture
+def app_under_dataroom(mock_redis_queue, monkeypatch):
+    monkeypatch.setenv("APPLICATION_ROOT", "/dataroom")
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+
+    import scanner.config as cfg
+
+    monkeypatch.setattr(cfg, "APPLICATION_ROOT", "/dataroom")
+    monkeypatch.setattr(cfg, "REDIS_URL", "redis://localhost:6379/0")
+
+    from app.main import create_app
+
+    return create_app()
+
+
+class TestRootDeployment:
+    def test_health_at_root(self, app_at_root):
+        client = app_at_root.test_client()
+        res = client.get("/health")
+        assert res.status_code == 200
+        assert res.json["status"] == "ok"
+
+    def test_index_form_action_uses_scan_path(self, app_at_root):
+        client = app_at_root.test_client()
+        res = client.get("/")
+        assert res.status_code == 200
+        assert 'action="/scan"' in res.text
+
+
+class TestDataroomPrefix:
+    def test_health_under_prefix(self, app_under_dataroom):
+        client = app_under_dataroom.test_client()
+        res = client.get("/dataroom/health")
+        assert res.status_code == 200
+        assert res.json["redis"] is True
+
+    def test_index_under_prefix(self, app_under_dataroom):
+        client = app_under_dataroom.test_client()
+        res = client.get("/dataroom/")
+        assert res.status_code == 200
+        assert 'action="/dataroom/scan"' in res.text
+
+    def test_redirect_after_post_uses_prefix(self, app_under_dataroom, mock_redis_queue):
+        _, queue = mock_redis_queue
+        job = MagicMock()
+        job.id = "test-job-id"
+        queue.enqueue.return_value = job
+
+        client = app_under_dataroom.test_client()
+        res = client.post(
+            "/dataroom/scan",
+            data={
+                "drive_url": "https://drive.google.com/drive/folders/abc",
+                "company_name": "Fixture Co",
+            },
+            follow_redirects=False,
+        )
+        assert res.status_code == 302
+        assert res.headers["Location"].endswith("/dataroom/status/test-job-id")

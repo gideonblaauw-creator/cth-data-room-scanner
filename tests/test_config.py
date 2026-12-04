@@ -19,3 +19,19 @@ class TestBecapsGuard:
 
     def test_allows_other_folders(self):
         assert_not_becaps_folder("some-other-folder-id", "upload")
+
+
+class TestApplicationRootEnv:
+    def test_script_name_becomes_application_root(self, monkeypatch):
+        monkeypatch.setenv("SCRIPT_NAME", "dataroom")
+        monkeypatch.delenv("APPLICATION_ROOT", raising=False)
+        import importlib
+
+        import scanner.config as cfg
+
+        importlib.reload(cfg)
+        try:
+            assert cfg.APPLICATION_ROOT == "/dataroom"
+        finally:
+            monkeypatch.delenv("SCRIPT_NAME", raising=False)
+            importlib.reload(cfg)
