@@ -60,6 +60,7 @@ def test_enqueue_persists_submission_meta(app_at_root, mock_redis_queue):
     with (
         patch("app.main.persist_submission_on_job") as persist,
         patch("app.notify.notify_submission"),
+        patch("app.growth_desk.on_submission_enqueued"),
     ):
         res = app_at_root.test_client().post("/scan", data=_form_fields(), follow_redirects=False)
     assert res.status_code == 302

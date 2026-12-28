@@ -333,6 +333,22 @@ FORM_HTML = """<!DOCTYPE html>
       <textarea id="context_notes" name="context_notes"
         placeholder="{% if ui_lang == 'en' %}Round, stage, founder notes...{% else %}Ronda, etapa, notas del founder...{% endif %}">{{ context_notes or '' }}</textarea>
 
+      {% if growth_desk_enabled %}
+      <fieldset class="consent-fieldset" style="border:none;padding:0;margin:16px 0 8px;">
+        <legend style="font-weight:700;font-size:0.85rem;margin-bottom:8px;color:var(--cth-deep-blue);">
+          {% if ui_lang == 'en' %}Data protection (Colombia — Ley 1581){% else %}Protección de datos (Colombia — Ley 1581){% endif %}
+        </legend>
+        <label class="consent-label" style="display:flex;gap:8px;align-items:flex-start;margin-bottom:8px;font-weight:400;">
+          <input type="checkbox" name="privacy_consent" value="1" required>
+          <span>{% if ui_lang == 'en' %}I authorize CleantechHUB to process my personal data and data room materials for this due diligence scan, as described in the <a href="{{ privacy_notice_url }}" target="_blank" rel="noopener noreferrer">privacy notice</a>.{% else %}Autorizo a CleantechHUB a tratar mis datos personales y los materiales del data room para este escaneo de due diligence, conforme al <a href="{{ privacy_notice_url }}" target="_blank" rel="noopener noreferrer">aviso de privacidad</a>.{% endif %} *</span>
+        </label>
+        <label class="consent-label" style="display:flex;gap:8px;align-items:flex-start;font-weight:400;">
+          <input type="checkbox" name="marketing_consent" value="1">
+          <span>{% if ui_lang == 'en' %}Optional: I agree to receive occasional updates about CleanTech Hub programs (see the <a href="{{ privacy_notice_url }}" target="_blank" rel="noopener noreferrer">privacy notice</a>).{% else %}Opcional: acepto recibir novedades ocasionales sobre programas de CleanTech Hub (ver <a href="{{ privacy_notice_url }}" target="_blank" rel="noopener noreferrer">aviso de privacidad</a>).{% endif %}</span>
+        </label>
+      </fieldset>
+      {% endif %}
+
       <div id="client_form_error" class="form-error" role="alert" hidden></div>
       <button type="submit" class="btn-primary">{% if ui_lang == 'en' %}Start scan{% else %}Iniciar escaneo{% endif %}</button>
     </form>

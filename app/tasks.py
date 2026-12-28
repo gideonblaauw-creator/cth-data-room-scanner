@@ -193,6 +193,14 @@ def run_scan_job(
 
             mark_scan_awaiting_review(job)
             job.save_meta()
+            from app.growth_desk import on_scan_complete
+            from app.report_release import require_report_release
+
+            on_scan_complete(
+                job,
+                recommendation=result.recommendation,
+                pending_review=require_report_release(),
+            )
         notify_job_finished(
             company_name=result.company_name,
             job_id=job_id,
@@ -218,6 +226,13 @@ def sweep_agent_timeout_jobs() -> int:
     from app.agent import sweep_agent_timeouts
 
     return sweep_agent_timeouts(redis_conn)
+
+
+def sweep_growth_desk_retry_jobs() -> int:
+    """RQ-scheduler/cron entrypoint — retry failed Monday/Slack sync."""
+    from app.growth_desk import sweep_growth_desk_retries
+
+    return sweep_growth_desk_retries()
 
 
 def _run_agent_scan_job(

@@ -25,6 +25,7 @@ There is no SQL database. Submissions live in **RQ job metadata** (`job.meta["su
 | `UPLOAD_DATA_DIR` | `{OUTPUT_DIR}/uploads` | On-disk storage per job |
 | `UPLOAD_URL_TTL_SECONDS` | `604800` | Signed URL lifetime for agent downloads |
 | `UPLOAD_SIGNING_SECRET` | *(falls back to `DATAROOM_CALLBACK_TOKEN`)* | HMAC for `/api/internal/uploads/...` |
+| `DATAROOM_GROWTH_DESK_ENABLED` | `false` | Monday + Slack logging + Ley 1581 consent UI (see `docs/migrations/002_growth_desk_monday_slack.md`) |
 
 Ensure `web` and `worker` share the same volume mount for `OUTPUT_DIR` / `UPLOAD_DATA_DIR`.
 

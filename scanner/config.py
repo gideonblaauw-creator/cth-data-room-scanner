@@ -145,6 +145,74 @@ SELLER_LEGAL_NAME = os.getenv(
     "SELLER_LEGAL_NAME", "CLEANTECHHUB INTERNATIONAL S.L."
 )
 
+# Growth desk — Monday + Slack (disabled by default; see docs/migrations/002_growth_desk.md)
+_DATAROOM_GROWTH_DESK_ENABLED_RAW = os.getenv("DATAROOM_GROWTH_DESK_ENABLED", "false")
+DATAROOM_GROWTH_DESK_ENABLED = _DATAROOM_GROWTH_DESK_ENABLED_RAW.strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+DATAROOM_PRIVACY_NOTICE_VERSION = os.getenv(
+    "DATAROOM_PRIVACY_NOTICE_VERSION", "2026-12-28"
+).strip()
+DATAROOM_PRIVACY_NOTICE_URL = os.getenv(
+    "DATAROOM_PRIVACY_NOTICE_URL",
+    "https://cleantechhub.net/aviso-privacidad",
+).strip()
+GROWTH_DESK_SOURCE_APP = "DataroomScanner"
+MONDAY_API_TOKEN = os.getenv("MONDAY_API_TOKEN", "").strip()
+MONDAY_API_URL = os.getenv("MONDAY_API_URL", "https://api.monday.com/v2").strip()
+MONDAY_BOARD_ID = os.getenv("MONDAY_BOARD_ID", "18442591481").strip()
+MONDAY_COL_COMPANY = os.getenv("MONDAY_COL_COMPANY", "text_mkplaceholder_company").strip()
+MONDAY_COL_SOURCE_APP = os.getenv(
+    "MONDAY_COL_SOURCE_APP", "text_mkplaceholder_source_app"
+).strip()
+MONDAY_COL_EMAIL = os.getenv("MONDAY_COL_EMAIL", "email_mkplaceholder_email").strip()
+MONDAY_COL_VERDICT = os.getenv("MONDAY_COL_VERDICT", "status_mkplaceholder_verdict").strip()
+MONDAY_COL_FIT_GO = os.getenv("MONDAY_COL_FIT_GO", "status_mkplaceholder_fit_go").strip()
+MONDAY_COL_CONSENT = os.getenv(
+    "MONDAY_COL_CONSENT", "text_mkplaceholder_consent_basis"
+).strip()
+MONDAY_COL_RESTRICTED_LINK = os.getenv(
+    "MONDAY_COL_RESTRICTED_LINK", "link_mkplaceholder_ops_link"
+).strip()
+MONDAY_COL_SUBMISSION_ID = os.getenv(
+    "MONDAY_COL_SUBMISSION_ID", "text_mkplaceholder_submission_id"
+).strip()
+DATAROOM_GROWTH_SLACK_WEBHOOK_URL = os.getenv(
+    "DATAROOM_GROWTH_SLACK_WEBHOOK_URL", ""
+).strip()
+DATAROOM_OPS_BASE_URL = os.getenv("DATAROOM_OPS_BASE_URL", "").strip()
+GROWTH_DESK_FAILURE_NOTIFY_EMAIL = os.getenv(
+    "GROWTH_DESK_FAILURE_NOTIFY_EMAIL", "gideon.blaauw@cleantechhub.net"
+).strip()
+GROWTH_DESK_RETRY_QUEUE_KEY = os.getenv(
+    "GROWTH_DESK_RETRY_QUEUE_KEY", "cth:growth_desk:retries"
+)
+GROWTH_DESK_MAX_RETRY_ATTEMPTS = int(os.getenv("GROWTH_DESK_MAX_RETRY_ATTEMPTS", "5"))
+
+
+def growth_desk_enabled() -> bool:
+    return DATAROOM_GROWTH_DESK_ENABLED
+
+
+def growth_desk_monday_configured() -> bool:
+    return growth_desk_enabled() and bool(MONDAY_API_TOKEN and MONDAY_BOARD_ID)
+
+
+def growth_desk_slack_configured() -> bool:
+    return growth_desk_enabled() and bool(DATAROOM_GROWTH_SLACK_WEBHOOK_URL)
+
+
+def ops_base_url() -> str:
+    if DATAROOM_OPS_BASE_URL:
+        return DATAROOM_OPS_BASE_URL.rstrip("/")
+    base = DATAROOM_PUBLIC_BASE_URL.rstrip("/")
+    if APPLICATION_ROOT:
+        return f"{base}{APPLICATION_ROOT}"
+    return base
+
 
 def assert_not_becaps_folder(folder_id: str, operation: str = "write") -> None:
     """Guard: BeCaps calibration folder is read-only."""

@@ -430,6 +430,14 @@ def finalize_agent_success(
 
     mark_scan_awaiting_review(job)
     job.save_meta()
+    from app.growth_desk import on_scan_complete
+    from app.report_release import require_report_release
+
+    on_scan_complete(
+        job,
+        recommendation=str(payload.get("recommendation") or ""),
+        pending_review=require_report_release(),
+    )
     if redis_conn is not None:
         unregister_awaiting_job(job.id, redis_conn)
     return payload

@@ -193,10 +193,16 @@ def _lang_toggle_urls(endpoint: str, **kwargs: str) -> dict[str, str]:
 
 
 def _render_form(**kwargs):
+    from scanner import config as scanner_config
+
     ui_lang = kwargs.get("ui_lang") or resolve_ui_lang(request)
     if ui_lang not in ("es", "en"):
         ui_lang = "es"
     kwargs["ui_lang"] = ui_lang
+    kwargs.setdefault("growth_desk_enabled", scanner_config.growth_desk_enabled())
+    kwargs.setdefault(
+        "privacy_notice_url", scanner_config.DATAROOM_PRIVACY_NOTICE_URL
+    )
     job_id = kwargs.get("job_id")
     if job_id:
         kwargs.update(_lang_toggle_urls("job_status", job_id=job_id))
@@ -308,6 +314,13 @@ def create_app() -> Flask:
                 "Indica el nombre de la empresa. / Enter the company name."
             )
 
+        from app.privacy_consent import build_privacy_fields, validate_privacy_authorization
+
+        privacy_err = validate_privacy_authorization(request.form, ui_lang=ui_lang)
+        if privacy_err:
+            return render_error(privacy_err)
+        privacy_fields = build_privacy_fields(request.form)
+
         for err in (
             validate_full_name(full_name),
             validate_email(email),
@@ -369,6 +382,9 @@ def create_app() -> Flask:
             source_mode=source_mode,
             upload_file_names=[item["name"] for item in saved],
             upload_folder_id=f"upload:{job_id}" if source_mode == "upload" else None,
+            privacy_authorization_at=privacy_fields.get("privacy_authorization_at"),
+            privacy_notice_version=privacy_fields.get("privacy_notice_version"),
+            marketing_consent=privacy_fields.get("marketing_consent"),
         )
         job_timeout = _scan_job_timeout(source_mode)
         job = queue.enqueue(
@@ -387,6 +403,9 @@ def create_app() -> Flask:
             job_id=job_id,
         )
         persist_submission_on_job(job, submission_record)
+        from app.growth_desk import on_submission_enqueued
+
+        on_submission_enqueued(job)
         notify_submission(
             company_name=company_name,
             contact=combined_contact,

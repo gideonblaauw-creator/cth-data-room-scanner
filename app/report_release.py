@@ -59,6 +59,9 @@ def release_report_for_job(job: Job, *, reviewer: str) -> dict[str, Any]:
     job.meta[META_RELEASED_AT] = datetime.now(timezone.utc).isoformat()
     job.meta[META_RELEASED_BY] = reviewer_id
     job.save_meta()
+    from app.growth_desk.sync import on_review_released, recommendation_from_job
+
+    on_review_released(job, recommendation=recommendation_from_job(job))
     return {
         "status": STATUS_RELEASED,
         "released_at": job.meta[META_RELEASED_AT],
