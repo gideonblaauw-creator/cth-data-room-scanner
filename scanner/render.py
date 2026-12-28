@@ -5,6 +5,7 @@ Uses Python string formatting (no external template engine needed).
 """
 
 import base64
+import html as html_module
 import re
 from datetime import date, datetime
 from pathlib import Path
@@ -95,12 +96,35 @@ def render_report(scoring: dict, lang: str = "es") -> str:
     replacements["{{action_plan_p1}}"] = _render_action_list(scoring.get("action_plan_p1", []))
     replacements["{{action_plan_p2}}"] = _render_action_list(scoring.get("action_plan_p2", []))
 
-    # ── Apply all replacements ────────────────────────────────────────────────
-    html = template
-    for placeholder, value in replacements.items():
-        html = html.replace(placeholder, str(value))
+    _html_fragment_keys = {
+        "{{header_logo_html}}",
+        "{{action_plan_p1}}",
+        "{{action_plan_p2}}",
+    }
+    for pillar_id in (
+        "bm", "team", "traction", "financials",
+        "impact", "legal", "market", "investor_readiness",
+    ):
+        _html_fragment_keys.update(
+            {
+                f"{{{{{pillar_id}_strengths}}}}",
+                f"{{{{{pillar_id}_gaps}}}}",
+                f"{{{{{pillar_id}_missing}}}}",
+                f"{{{{{pillar_id}_actions}}}}",
+                f"{{{{{pillar_id}_docs_present}}}}",
+                f"{{{{{pillar_id}_docs_weak}}}}",
+                f"{{{{{pillar_id}_docs_missing}}}}",
+            }
+        )
 
-    return html
+    html_out = template
+    for placeholder, value in replacements.items():
+        if placeholder in _html_fragment_keys:
+            html_out = html_out.replace(placeholder, str(value))
+        else:
+            html_out = html_out.replace(placeholder, html_module.escape(str(value)))
+
+    return html_out
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -172,23 +196,29 @@ def _format_rec(rec: str, lang: str) -> str:
     return labels.get(lang, labels["es"]).get(rec, rec)
 
 
+def _esc(text: object) -> str:
+    return html_module.escape(str(text))
+
+
 def _render_list(items: list) -> str:
     if not items:
         return "<li>—</li>"
-    return "".join(f"<li>{item}</li>" for item in items)
+    return "".join(f"<li>{_esc(item)}</li>" for item in items)
 
 
 def _render_doc_tags(items: list, cls: str) -> str:
     if not items:
         return ""
     icons = {"p": "✓", "w": "⚡", "m": "✗"}
-    return "".join(f'<span class="dt {cls}">{icons[cls]} {item}</span>' for item in items)
+    return "".join(
+        f'<span class="dt {cls}">{icons[cls]} {_esc(item)}</span>' for item in items
+    )
 
 
 def _render_action_list(items: list) -> str:
     if not items:
         return "<li>—</li>"
-    return "".join(f"<li>{item}</li>" for item in items)
+    return "".join(f"<li>{_esc(item)}</li>" for item in items)
 
 
 def save_html(html: str, slug: str, scan_date: str, output_dir: str = "output") -> str:

@@ -107,6 +107,7 @@ def test_build_status_context_report_link():
         error_text=None,
         rq_result=None,
         ui_lang="en",
+        access_granted=True,
     )
     assert ctx["status_label"] == "Report ready"
     assert ctx["report_link"] == "https://docs.google.com/document/d/doc1/edit"
@@ -137,6 +138,7 @@ def test_build_status_context_spanish_result_labels():
         result_text=None,
         error_text=None,
         ui_lang="es",
+        access_granted=True,
     )
     joined = " ".join(ctx["result_lines"])
     assert "Empresa:" in joined

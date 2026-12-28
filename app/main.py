@@ -6,6 +6,7 @@ Binds to 127.0.0.1 by default — Caddy terminates TLS at the edge.
 
 from __future__ import annotations
 
+import html as html_module
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -86,25 +87,23 @@ def _drive_share_hint_html() -> str | None:
     if not is_agent_mode():
         return None
     share_email = scanner_config.DATAROOM_SHARE_WITH_EMAIL
-    email_line_es = ""
-    email_line_en = ""
+    share_account = "la cuenta de servicio de Google de CTH"
+    share_account_en = "CTH's Google service account"
     if share_email:
-        email_line_es = (
-            f"<p>Alternativamente, comparte la carpeta con "
-            f"<strong>{share_email}</strong> (solo lectura).</p>"
-        )
-        email_line_en = (
-            f"<p>Alternatively, share the folder with "
-            f"<strong>{share_email}</strong> (view only).</p>"
-        )
+        share_account = f"<strong>{share_email}</strong>"
+        share_account_en = f"<strong>{share_email}</strong>"
     return (
         "<h2>Acceso a Google Drive / Google Drive access</h2>"
-        "<p><strong>ES:</strong> Comparte la carpeta del data room como "
-        "&laquo;Cualquier persona con el enlace puede ver&raquo;.</p>"
-        f"{email_line_es}"
-        "<p><strong>EN:</strong> Share your data room folder as "
-        "&laquo;Anyone with the link can view&raquo;.</p>"
-        f"{email_line_en}"
+        "<p><strong>ES:</strong> Comparte la carpeta del data room (enlace "
+        "<code>https://drive.google.com/drive/folders/…</code>) con "
+        f"{share_account} como <strong>lector</strong>. "
+        "No uses enlaces públicos (&laquo;cualquiera con el enlace&raquo;).</p>"
+        "<p><strong>EN:</strong> Share the data room folder link "
+        "(<code>https://drive.google.com/drive/folders/…</code>) with "
+        f"{share_account_en} as <strong>viewer</strong>. "
+        "Do not use public &laquo;anyone with the link&raquo; sharing.</p>"
+        "<p><strong>ES:</strong> También puedes subir archivos directamente abajo. "
+        "<strong>EN:</strong> Or upload files directly below.</p>"
     )
 
 
@@ -117,9 +116,70 @@ def _inprocess_ai_ready() -> bool:
     return Path(creds).is_file()
 
 
-def _agent_job_timeout_spec() -> str:
-    """Worker only dispatches webhook — short RQ timeout is enough."""
-    return "10m"
+def _scan_job_timeout(source_mode: str) -> str:
+    """Agent + Drive dispatches webhook quickly; uploads need full scan budget."""
+    if is_agent_mode() and source_mode != "upload":
+        return "10m"
+    return "30m"
+
+
+def _auth_panel_html(
+    *,
+    job_id: str,
+    ui_lang: str,
+    submitter_email_masked: str | None,
+    message: str | None = None,
+) -> str:
+    es = ui_lang == "es"
+    msg_block = (
+        f"<p class=\"status-note\">{html_module.escape(message)}</p>" if message else ""
+    )
+    email_hint = (
+        (
+            f"<p>{'Usaremos el correo' if es else 'We will email'} "
+            f"{submitter_email_masked}.</p>"
+        )
+        if submitter_email_masked
+        else (
+            "<p>Contacta a CTH si no registraste un correo. "
+            "/ Contact CTH if you did not provide an email.</p>"
+        )
+    )
+    return (
+        "<h3>"
+        + ("Acceso al informe" if es else "Report access")
+        + "</h3>"
+        + msg_block
+        + email_hint
+        + "<form method=\"post\" action=\""
+        + url_for("request_report_code", job_id=job_id)
+        + "\" class=\"auth-form\">"
+        + "<label>"
+        + ("Correo" if es else "Email")
+        + ' <input name="email" type="email" required autocomplete="email"></label>'
+        + "<button type=\"submit\" class=\"btn-secondary\">"
+        + ("Enviar código" if es else "Send code")
+        + "</button></form>"
+        + "<form method=\"post\" action=\""
+        + url_for("verify_report_code", job_id=job_id)
+        + "\" class=\"auth-form\">"
+        + "<label>"
+        + ("Código" if es else "Code")
+        + ' <input name="code" inputmode="numeric" pattern="[0-9]{6}" required></label>'
+        + "<button type=\"submit\" class=\"btn-primary\">"
+        + ("Verificar" if es else "Verify")
+        + "</button></form>"
+        + "<details><summary>"
+        + ("Revisor CTH" if es else "CTH reviewer")
+        + "</summary>"
+        + "<form method=\"post\" action=\""
+        + url_for("cth_report_login", job_id=job_id)
+        + "\" class=\"auth-form\">"
+        + "<label>Token <input name=\"cth_token\" type=\"password\" autocomplete=\"off\"></label>"
+        + "<button type=\"submit\" class=\"btn-secondary\">"
+        + ("Acceso CTH" if es else "CTH access")
+        + "</button></form></details>"
+    )
 
 
 def _lang_toggle_urls(endpoint: str, **kwargs: str) -> dict[str, str]:
@@ -158,10 +218,16 @@ def _apply_proxy_and_prefix_middleware(app: Flask, application_root: str) -> Non
 
 
 def create_app() -> Flask:
+    from app.report_auth import assert_report_access_ready, flask_secret_bytes
+
     scanner_config.assert_upload_signing_ready()
+    assert_report_access_ready()
     application_root = scanner_config.APPLICATION_ROOT
     app = Flask(__name__, static_folder="static", static_url_path="/static")
+    app.secret_key = flask_secret_bytes()
     app.config["MAX_CONTENT_LENGTH"] = scanner_config.MAX_UPLOAD_BYTES
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     if application_root:
         app.config["APPLICATION_ROOT"] = application_root
 
@@ -301,9 +367,7 @@ def create_app() -> Flask:
             upload_file_names=[item["name"] for item in saved],
             upload_folder_id=f"upload:{job_id}" if source_mode == "upload" else None,
         )
-        job_timeout = (
-            _agent_job_timeout_spec() if is_agent_mode() else "30m"
-        )
+        job_timeout = _scan_job_timeout(source_mode)
         job = queue.enqueue(
             run_scan_job,
             drive_url,
@@ -357,6 +421,7 @@ def create_app() -> Flask:
             report_html_path_from_job,
             resolve_safe_report_path,
         )
+        from app.report_auth import may_view_report, report_security_headers
 
         try:
             job = Job.fetch(job_id, connection=redis_conn)
@@ -364,8 +429,10 @@ def create_app() -> Flask:
             return {"error": "not found"}, 404
 
         status_key = agent_status_key(job, _job_status_label(job.get_status()))
-        if status_key != "finished":
+        if status_key not in ("finished", "pending_review"):
             return {"error": "report not ready"}, 403
+        if not may_view_report(job, job_id):
+            return {"error": "unauthorized"}, 401
 
         rq_result = job.result if job.is_finished else None
         path = report_html_path_from_job(job, rq_result)
@@ -374,7 +441,150 @@ def create_app() -> Flask:
         safe = resolve_safe_report_path(path)
         if safe is None:
             return {"error": "report not available"}, 404
-        return send_file(safe, mimetype="text/html; charset=utf-8")
+        resp = make_response(send_file(safe, mimetype="text/html; charset=utf-8"))
+        return report_security_headers(resp)
+
+    @app.route("/status/<job_id>/auth/request", methods=["POST"])
+    def request_report_code(job_id: str):
+        from app.notify import notify_report_access_code
+        from app.report_auth import (
+            generate_otp_code,
+            mask_email_for_auth_prompt,
+            otp_resend_allowed,
+            report_access_configured,
+            store_otp,
+        )
+
+        ui_lang = resolve_ui_lang(request)
+        if not report_access_configured():
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        try:
+            job = Job.fetch(job_id, connection=redis_conn)
+        except Exception:
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+
+        from app.report_auth import is_cth_reviewer_email, submitter_email
+
+        email = request.form.get("email", "").strip().lower()
+        submitter = submitter_email(job)
+        allowed = (submitter and email == submitter) or is_cth_reviewer_email(email)
+        code = generate_otp_code()
+        if allowed and otp_resend_allowed(redis_conn, job_id, email):
+            store_otp(redis_conn, job_id, email, code)
+            notify_report_access_code(to_email=email, job_id=job_id, code=code)
+        msg_es = "Si el correo coincide con la solicitud, enviamos un código."
+        msg_en = "If the email matches this submission, we sent a code."
+        masked = mask_email_for_auth_prompt(email)
+        panel = _auth_panel_html(
+            job_id=job_id,
+            ui_lang=ui_lang,
+            submitter_email_masked=masked,
+            message=msg_es if ui_lang == "es" else msg_en,
+        )
+        ctx = build_status_context(
+            job,
+            job_id=job_id,
+            status_key=agent_status_key(job, _job_status_label(job.get_status())),
+            result_text=None,
+            error_text=None,
+            rq_result=job.result if job.is_finished else None,
+            ui_lang=ui_lang,
+            access_granted=False,
+            report_auth_required=True,
+            auth_panel=panel,
+        )
+        return _render_form(
+            ui_lang=ui_lang,
+            job_id=job_id,
+            drive_share_hint=_drive_share_hint_html(),
+            **ctx,
+        )
+
+    @app.route("/status/<job_id>/auth/verify", methods=["POST"])
+    def verify_report_code(job_id: str):
+        from app.report_auth import (
+            authenticate_cth_otp,
+            authenticate_founder_otp,
+            may_view_report,
+            report_access_configured,
+        )
+
+        ui_lang = resolve_ui_lang(request)
+        if not report_access_configured():
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        try:
+            job = Job.fetch(job_id, connection=redis_conn)
+        except Exception:
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+
+        email = request.form.get("email", "").strip().lower()
+        code = request.form.get("code", "").strip()
+        ok, err = authenticate_founder_otp(
+            redis_conn, job, job_id=job_id, email=email, code=code
+        )
+        if not ok:
+            ok, err = authenticate_cth_otp(
+                redis_conn, job_id=job_id, email=email, code=code
+            )
+        if ok:
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        panel = _auth_panel_html(
+            job_id=job_id,
+            ui_lang=ui_lang,
+            submitter_email_masked=None,
+            message=err,
+        )
+        ctx = build_status_context(
+            job,
+            job_id=job_id,
+            status_key=agent_status_key(job, _job_status_label(job.get_status())),
+            result_text=None,
+            error_text=None,
+            rq_result=job.result if job.is_finished else None,
+            ui_lang=ui_lang,
+            access_granted=may_view_report(job, job_id),
+            report_auth_required=True,
+            auth_panel=panel,
+        )
+        return _render_form(
+            ui_lang=ui_lang,
+            job_id=job_id,
+            drive_share_hint=_drive_share_hint_html(),
+            **ctx,
+        )
+
+    @app.route("/status/<job_id>/auth/cth", methods=["POST"])
+    def cth_report_login(job_id: str):
+        from app.report_auth import authenticate_cth_token, report_access_configured
+
+        ui_lang = resolve_ui_lang(request)
+        if not report_access_configured():
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        token = request.form.get("cth_token", "")
+        ok, _err = authenticate_cth_token(job_id=job_id, token=token)
+        return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+
+    @app.route("/api/internal/review/<job_id>/release", methods=["POST"])
+    def release_report(job_id: str):
+        from app.report_auth import cth_identity_from_request, verify_cth_bearer
+        from app.report_release import release_report_for_job
+
+        if not verify_cth_bearer(request):
+            identity = cth_identity_from_request(request, job_id)
+            if not identity:
+                return {"error": "unauthorized"}, 401
+        try:
+            job = Job.fetch(job_id, connection=redis_conn)
+        except Exception:
+            return {"error": "not found"}, 404
+        reviewer = (
+            cth_identity_from_request(request, job_id) or "bearer-token"
+        )
+        try:
+            payload = release_report_for_job(job, reviewer=reviewer)
+        except ValueError as exc:
+            return {"error": str(exc)}, 400
+        return payload, 200
 
     @app.route("/status/<job_id>")
     def job_status(job_id: str):
@@ -425,6 +635,25 @@ def create_app() -> Flask:
         if isinstance(rq_result, dict):
             result_text = rq_result.get("summary")
 
+        from app.report_auth import (
+            mask_email_for_auth_prompt,
+            may_view_report,
+            report_access_configured,
+        )
+        from app.report_auth import submitter_email
+
+        access_granted = may_view_report(job, job_id)
+        auth_required = report_access_configured() and not access_granted
+        auth_panel = None
+        if auth_required:
+            sub_email = submitter_email(job)
+            auth_panel = _auth_panel_html(
+                job_id=job_id,
+                ui_lang=ui_lang,
+                submitter_email_masked=(
+                    mask_email_for_auth_prompt(sub_email) if sub_email else None
+                ),
+            )
         ctx = build_status_context(
             job,
             job_id=job_id,
@@ -433,6 +662,9 @@ def create_app() -> Flask:
             error_text=error,
             rq_result=rq_result,
             ui_lang=ui_lang,
+            access_granted=access_granted,
+            report_auth_required=auth_required,
+            auth_panel=auth_panel,
         )
 
         return _render_form(

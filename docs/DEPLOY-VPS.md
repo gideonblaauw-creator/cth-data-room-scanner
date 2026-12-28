@@ -113,7 +113,9 @@ Example receiving webhook (not secret): `https://api2.cursor.sh/automations/webh
 
 `result` must match `SCORING_OUTPUT_SCHEMA` in `scanner/score.py` (8 pillars, `company`, `overall`, etc.). On `status: "failed"`, include `"error": "human-readable reason"` (no `result` required). Repeat callbacks for an already-finished job return HTTP 200 without duplicate notifications.
 
-The worker returns immediately after a successful webhook (job `agent_state=awaiting_agent` in RQ meta). Timeouts are enforced without blocking workers: the status page and callback run a pending-job sweep; optionally enqueue `app.tasks.sweep_agent_timeout_jobs` on a cron/RQ scheduler interval (e.g. every 15 minutes).
+The worker returns immediately after a successful webhook (job `agent_state=awaiting_agent` in RQ meta). Timeouts are enforced without blocking workers: the **RQ worker** runs `sweep_agent_timeouts` every `DATAROOM_AGENT_SWEEP_INTERVAL_SECONDS` (default **300**). The status page and callback also sweep as a backstop; optionally enqueue `app.tasks.sweep_agent_timeout_jobs` on cron as well.
+
+**Confidential reports (inline HTML):** set `DATAROOM_REPORT_ACCESS_SECRET`, `DATAROOM_REQUIRE_REPORT_RELEASE=true`, and `DATAROOM_CTH_REVIEWER_TOKEN` and/or `DATAROOM_CTH_REVIEWER_EMAILS`. Founders verify the submitter email via one-time code before opening `/status/<id>/report`. CTH reviewers authenticate separately and release reports with `POST /api/internal/review/<id>/release` (`Authorization: Bearer <DATAROOM_CTH_REVIEWER_TOKEN>`). Production startup fails closed if inline serving is enabled without these secrets.
 
 **Google service account (in-process mode only):**
 

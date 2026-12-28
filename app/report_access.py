@@ -1,6 +1,6 @@
 """
 app/report_access.py
-Serve generated HTML reports only to holders of the job status URL (opaque job id).
+Serve generated HTML reports after email verification and CTH release approval.
 """
 
 from __future__ import annotations
@@ -81,11 +81,21 @@ def choose_report_link(
     *,
     job_id: str,
     rq_result: Any = None,
+    access_granted: bool = True,
 ) -> str | None:
     """Prefer access-controlled inline HTML over external Drive/Docs links."""
+    if not access_granted:
+        return None
+    from app.report_release import is_report_released
+
+    if not is_report_released(job):
+        return None
     html_path = report_html_path_from_job(job, rq_result)
     if config.DATAROOM_SERVE_REPORT_INLINE and html_path:
         safe = resolve_safe_report_path(html_path)
         if safe is not None:
             return inline_report_href(job_id)
-    return external_report_url(job, rq_result)
+    external = external_report_url(job, rq_result)
+    if external and access_granted:
+        return external
+    return None

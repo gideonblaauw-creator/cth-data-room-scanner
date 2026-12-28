@@ -32,6 +32,7 @@ STATUS_CSS: dict[str, str] = {
     "queued": "queued",
     "started": "started",
     "finished": "finished",
+    "pending_review": "started",
     "failed": "failed",
 }
 
@@ -39,6 +40,7 @@ STATUS_LABEL: dict[str, str] = {
     "queued": "Queued",
     "started": "Generating report",
     "finished": "Report ready",
+    "pending_review": "Under CTH review",
     "failed": "Could not complete",
 }
 
@@ -46,6 +48,7 @@ STATUS_LABEL_ES: dict[str, str] = {
     "queued": "En cola",
     "started": "Generando informe",
     "finished": "Informe listo",
+    "pending_review": "En revisión CTH",
     "failed": "No se pudo completar",
 }
 
@@ -221,19 +224,31 @@ def build_status_context(
     error_text: str | None,
     rq_result: Any = None,
     ui_lang: str = "es",
+    access_granted: bool = False,
+    report_auth_required: bool = False,
+    auth_panel: str | None = None,
 ) -> dict[str, Any]:
     """Template context for the status panel."""
     from app.report_access import choose_report_link
 
-    report_link = choose_report_link(job, job_id=job_id, rq_result=rq_result)
+    report_link = choose_report_link(
+        job,
+        job_id=job_id,
+        rq_result=rq_result,
+        access_granted=access_granted,
+    )
     result_lines: list[str] = _submission_contact_lines(job, ui_lang=ui_lang)
 
+    show_scores = access_granted or status_key not in ("finished", "pending_review")
     agent_payload = get_agent_result(job)
-    if isinstance(agent_payload, dict):
+    if show_scores and isinstance(agent_payload, dict):
         result_lines.extend(_public_result_lines(agent_payload, ui_lang=ui_lang))
-    elif isinstance(rq_result, dict) and status_key == "finished":
+    elif show_scores and isinstance(rq_result, dict) and status_key in (
+        "finished",
+        "pending_review",
+    ):
         result_lines.extend(_public_result_lines(rq_result, ui_lang=ui_lang))
-    elif result_text:
+    elif show_scores and result_text:
         result_lines.extend(filter_summary_text(result_text))
 
     return {
@@ -244,17 +259,26 @@ def build_status_context(
         "result_lines": result_lines,
         "share_note": share_note_from_job(job),
         "error": sanitize_user_error(error_text, ui_lang=ui_lang) if error_text else None,
+        "report_auth_required": report_auth_required,
+        "auth_panel": auth_panel,
+        "access_granted": access_granted,
     }
 
 
 def agent_status_key(job: Job, fallback: str) -> str:
     """Map agent meta + RQ state to queued/started/finished/failed."""
+    from app.report_release import is_report_released, require_report_release
+
     meta = job.meta or {}
     state = meta.get(META_AGENT_STATE)
     if state == AGENT_STATE_AWAITING and not meta.get("callback_processed"):
         return "started"
     if state == AGENT_STATE_COMPLETED or meta.get(META_AGENT_RESULT):
+        if require_report_release() and not is_report_released(job):
+            return "pending_review"
         return "finished"
+    if fallback == "finished" and require_report_release() and not is_report_released(job):
+        return "pending_review"
     if state == AGENT_STATE_FAILED or (
         meta.get("callback_processed") and meta.get("error")
     ):

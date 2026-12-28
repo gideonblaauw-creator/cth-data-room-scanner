@@ -227,9 +227,10 @@ class TestFormShareHint:
         app = create_app()
         res = app.test_client().get("/dataroom/")
         assert res.status_code == 200
-        assert "Anyone with the link can view" in res.text
-        assert "Cualquier persona con el enlace puede ver" in res.text
-        assert "service account" not in res.text.lower()
+        assert "Anyone with the link" not in res.text
+        assert "Cualquier persona con el enlace" not in res.text
+        assert "viewer" in res.text.lower()
+        assert "lector" in res.text.lower()
 
 
 class TestHealthAgentMode:

@@ -189,6 +189,9 @@ def run_scan_job(
                 job.meta["report_html_path"] = result.html_path
             if share_note:
                 job.meta["share_status_note"] = share_note
+            from app.report_release import mark_scan_awaiting_review
+
+            mark_scan_awaiting_review(job)
             job.save_meta()
         notify_job_finished(
             company_name=result.company_name,

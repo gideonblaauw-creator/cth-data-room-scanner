@@ -40,18 +40,10 @@ def _smtp_from_address() -> str:
     return "CTH Scanner <noreply@cleantechhub.net>"
 
 
-def send_mail(subject: str, body: str) -> bool:
-    """Send plain-text email to NOTIFY_EMAIL. Never raises on misconfiguration."""
+def _send_message(msg: EmailMessage, *, context: str) -> bool:
     if not _smtp_configured():
-        _warn_not_configured(subject)
+        _warn_not_configured(context)
         return False
-
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = _smtp_from_address()
-    msg["To"] = config.NOTIFY_EMAIL
-    msg.set_content(body)
-
     try:
         with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=30) as smtp:
             if config.SMTP_STARTTLS:
@@ -59,11 +51,55 @@ def send_mail(subject: str, body: str) -> bool:
             if _smtp_auth_configured():
                 smtp.login(config.SMTP_USER, config.SMTP_PASSWORD)
             smtp.send_message(msg)
-        logger.info("Notification sent: %s → %s", subject, config.NOTIFY_EMAIL)
+        logger.info("Notification sent: %s → %s", context, msg["To"])
         return True
     except Exception:
-        logger.exception("Failed to send notification: %s", subject)
+        logger.exception("Failed to send notification: %s", context)
         return False
+
+
+def send_mail(subject: str, body: str) -> bool:
+    """Send plain-text email to NOTIFY_EMAIL. Never raises on misconfiguration."""
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = _smtp_from_address()
+    msg["To"] = config.NOTIFY_EMAIL
+    msg.set_content(body)
+    return _send_message(msg, context=subject)
+
+
+def send_mail_to_address(*, to_address: str, subject: str, body: str) -> bool:
+    """Send plain-text email to a specific recipient (e.g. report access OTP)."""
+    recipient = (to_address or "").strip()
+    if not recipient:
+        logger.warning("send_mail_to_address skipped: empty recipient (%s)", subject)
+        return False
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = _smtp_from_address()
+    msg["To"] = recipient
+    msg.set_content(body)
+    return _send_message(msg, context=subject)
+
+
+def notify_report_access_code(*, to_email: str, job_id: str, code: str) -> bool:
+    minutes = max(1, config.DATAROOM_OTP_TTL_SECONDS // 60)
+    body = "\n".join(
+        [
+            "Your CleantechHUB data room report access code",
+            "",
+            f"Code: {code}",
+            f"Job ID: {job_id}",
+            f"This code expires in {minutes} minutes.",
+            "",
+            "If you did not request this code, you can ignore this email.",
+        ]
+    )
+    return send_mail_to_address(
+        to_address=to_email,
+        subject="[CTH Scanner] Report access code",
+        body=body,
+    )
 
 
 def notify_submission(
