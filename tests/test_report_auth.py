@@ -143,9 +143,53 @@ class TestReportAccessGate:
 class TestOtpFlow:
     def test_store_and_verify_otp(self):
         redis_conn = MagicMock()
-        redis_conn.get.return_value = b"123456"
-        store_otp(redis_conn, "job", "a@b.com", "123456")
+        redis_conn.eval.return_value = 1
+        assert store_otp(redis_conn, "job", "a@b.com", "123456") is True
         assert verify_otp(redis_conn, "job", "a@b.com", "123456") is True
+
+    def test_verify_otp_fails_when_redis_unavailable(self):
+        redis_conn = MagicMock()
+        redis_conn.eval.side_effect = ConnectionError("down")
+        assert verify_otp(redis_conn, "job", "a@b.com", "123456") is False
+
+    def test_otp_invalidated_after_max_attempts(self, monkeypatch):
+        from fakeredis import FakeRedis
+
+        monkeypatch.setattr(config, "DATAROOM_OTP_MAX_VERIFY_ATTEMPTS", 3)
+        redis_conn = FakeRedis()
+        store_otp(redis_conn, "job-otp", "founder@example.com", "111111")
+        for _ in range(3):
+            assert verify_otp(redis_conn, "job-otp", "founder@example.com", "000000") is False
+        assert verify_otp(redis_conn, "job-otp", "founder@example.com", "111111") is False
+
+    def test_job_fail_window_survives_new_code(self, monkeypatch):
+        from fakeredis import FakeRedis
+
+        monkeypatch.setattr(config, "DATAROOM_OTP_MAX_VERIFY_ATTEMPTS", 10)
+        monkeypatch.setattr(config, "DATAROOM_OTP_JOB_MAX_FAILED_ATTEMPTS", 2)
+        redis_conn = FakeRedis()
+        store_otp(redis_conn, "job-window", "founder@example.com", "222222")
+        assert verify_otp(redis_conn, "job-window", "founder@example.com", "bad") is False
+        store_otp(redis_conn, "job-window", "founder@example.com", "333333")
+        assert verify_otp(redis_conn, "job-window", "founder@example.com", "bad") is False
+        assert verify_otp(redis_conn, "job-window", "founder@example.com", "333333") is False
+
+
+class TestReportAccessFailClosed:
+    def test_missing_secret_denies_released_report(self, monkeypatch):
+        monkeypatch.setattr(config, "DATAROOM_REPORT_AUTH_DISABLED", False)
+        monkeypatch.setattr(config, "DATAROOM_REPORT_ACCESS_SECRET", "")
+        monkeypatch.setattr(config, "DATAROOM_SERVE_REPORT_INLINE", True)
+        job = _finished_job({"report_release_status": STATUS_RELEASED})
+        assert may_view_report(job, "job-1") is False
+
+    def test_auth_disabled_ignored_in_production(self, monkeypatch):
+        monkeypatch.setattr(config, "DATAROOM_ENV", "production")
+        monkeypatch.setattr(config, "DATAROOM_REPORT_AUTH_DISABLED", True)
+        monkeypatch.setattr(config, "DATAROOM_SERVE_REPORT_INLINE", True)
+        from app.report_auth import report_auth_disabled
+
+        assert report_auth_disabled() is False
 
 
 class TestRenderEscape:

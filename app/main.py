@@ -134,16 +134,15 @@ def _auth_panel_html(
     msg_block = (
         f"<p class=\"status-note\">{html_module.escape(message)}</p>" if message else ""
     )
+    del submitter_email_masked  # reserved for future operator hints; never show PII here
     email_hint = (
-        (
-            f"<p>{'Usaremos el correo' if es else 'We will email'} "
-            f"{submitter_email_masked}.</p>"
+        "<p>"
+        + (
+            "Introduce el correo que usaste al enviar la solicitud."
+            if es
+            else "Enter the email address you used when you submitted."
         )
-        if submitter_email_masked
-        else (
-            "<p>Contacta a CTH si no registraste un correo. "
-            "/ Contact CTH if you did not provide an email.</p>"
-        )
+        + "</p>"
     )
     return (
         "<h3>"
@@ -449,7 +448,6 @@ def create_app() -> Flask:
         from app.notify import notify_report_access_code
         from app.report_auth import (
             generate_otp_code,
-            mask_email_for_auth_prompt,
             otp_resend_allowed,
             report_access_configured,
             store_otp,
@@ -470,15 +468,14 @@ def create_app() -> Flask:
         allowed = (submitter and email == submitter) or is_cth_reviewer_email(email)
         code = generate_otp_code()
         if allowed and otp_resend_allowed(redis_conn, job_id, email):
-            store_otp(redis_conn, job_id, email, code)
-            notify_report_access_code(to_email=email, job_id=job_id, code=code)
+            if store_otp(redis_conn, job_id, email, code):
+                notify_report_access_code(to_email=email, job_id=job_id, code=code)
         msg_es = "Si el correo coincide con la solicitud, enviamos un código."
         msg_en = "If the email matches this submission, we sent a code."
-        masked = mask_email_for_auth_prompt(email)
         panel = _auth_panel_html(
             job_id=job_id,
             ui_lang=ui_lang,
-            submitter_email_masked=masked,
+            submitter_email_masked=None,
             message=msg_es if ui_lang == "es" else msg_en,
         )
         ctx = build_status_context(
@@ -635,24 +632,16 @@ def create_app() -> Flask:
         if isinstance(rq_result, dict):
             result_text = rq_result.get("summary")
 
-        from app.report_auth import (
-            mask_email_for_auth_prompt,
-            may_view_report,
-            report_access_configured,
-        )
-        from app.report_auth import submitter_email
+        from app.report_auth import may_view_report, report_access_configured
 
         access_granted = may_view_report(job, job_id)
         auth_required = report_access_configured() and not access_granted
         auth_panel = None
         if auth_required:
-            sub_email = submitter_email(job)
             auth_panel = _auth_panel_html(
                 job_id=job_id,
                 ui_lang=ui_lang,
-                submitter_email_masked=(
-                    mask_email_for_auth_prompt(sub_email) if sub_email else None
-                ),
+                submitter_email_masked=None,
             )
         ctx = build_status_context(
             job,

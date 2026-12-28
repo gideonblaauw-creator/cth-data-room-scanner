@@ -27,6 +27,47 @@ ROLE_CTH = "cth"
 _SESSION_AUTH_KEY = "dataroom_report_auth"
 _OTP_PREFIX = "cth:report_otp:"
 _OTP_COOLDOWN_PREFIX = "cth:report_otp_cooldown:"
+_OTP_FAIL_PREFIX = "cth:report_otp_fail:"
+_OTP_JOB_FAIL_PREFIX = "cth:report_otp_job_fail:"
+
+_OTP_VERIFY_LUA = """
+local otp_key = KEYS[1]
+local fail_key = KEYS[2]
+local job_fail_key = KEYS[3]
+local code = ARGV[1]
+local max_per_code = tonumber(ARGV[2])
+local max_per_job = tonumber(ARGV[3])
+local job_fail_ttl = tonumber(ARGV[4])
+local fail_ttl = tonumber(ARGV[5])
+
+local job_fails = tonumber(redis.call('GET', job_fail_key) or '0')
+if job_fails >= max_per_job then
+  return 0
+end
+
+local stored = redis.call('GET', otp_key)
+if not stored then
+  return 0
+end
+
+if stored ~= code then
+  local fails = redis.call('INCR', fail_key)
+  if fails == 1 then
+    redis.call('EXPIRE', fail_key, fail_ttl)
+  end
+  if fails >= max_per_code then
+    redis.call('DEL', otp_key)
+  end
+  local jf = redis.call('INCR', job_fail_key)
+  if jf == 1 then
+    redis.call('EXPIRE', job_fail_key, job_fail_ttl)
+  end
+  return 0
+end
+
+redis.call('DEL', otp_key, fail_key)
+return 1
+"""
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -36,6 +77,9 @@ class ReportAccessNotConfigured(RuntimeError):
 
 
 def report_auth_disabled() -> bool:
+    """Explicit dev/test opt-in only — never honored in production."""
+    if config.is_production():
+        return False
     raw = getattr(config, "DATAROOM_REPORT_AUTH_DISABLED", False)
     if isinstance(raw, bool):
         return raw
@@ -51,6 +95,10 @@ def report_access_configured() -> bool:
 def assert_report_access_ready() -> None:
     """Fail closed when production serves inline reports without auth configuration."""
     if report_auth_disabled():
+        if config.is_production():
+            raise ReportAccessNotConfigured(
+                "DATAROOM_REPORT_AUTH_DISABLED is not allowed when DATAROOM_ENV=production"
+            )
         return
     if not config.DATAROOM_SERVE_REPORT_INLINE:
         return
@@ -111,37 +159,69 @@ def _otp_cooldown_key(job_id: str, email: str) -> str:
     return f"{_OTP_COOLDOWN_PREFIX}{digest}"
 
 
+def _otp_fail_key(job_id: str, email: str) -> str:
+    digest = hashlib.sha256(f"{job_id}:{email}:fail".encode()).hexdigest()[:32]
+    return f"{_OTP_FAIL_PREFIX}{digest}"
+
+
+def _otp_job_fail_key(job_id: str) -> str:
+    digest = hashlib.sha256(f"{job_id}:job_fail".encode()).hexdigest()[:32]
+    return f"{_OTP_JOB_FAIL_PREFIX}{digest}"
+
+
 def generate_otp_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
-def store_otp(redis_conn, job_id: str, email: str, code: str) -> None:
-    redis_conn.setex(
-        _otp_redis_key(job_id, email),
-        config.DATAROOM_OTP_TTL_SECONDS,
-        code.encode("utf-8"),
-    )
-    redis_conn.setex(
-        _otp_cooldown_key(job_id, email),
-        config.DATAROOM_OTP_RESEND_COOLDOWN_SECONDS,
-        b"1",
-    )
+def store_otp(redis_conn, job_id: str, email: str, code: str) -> bool:
+    """Store OTP; returns False if Redis is unavailable (fail closed)."""
+    try:
+        redis_conn.setex(
+            _otp_redis_key(job_id, email),
+            config.DATAROOM_OTP_TTL_SECONDS,
+            (code or "").strip().encode("utf-8"),
+        )
+        redis_conn.setex(
+            _otp_cooldown_key(job_id, email),
+            config.DATAROOM_OTP_RESEND_COOLDOWN_SECONDS,
+            b"1",
+        )
+    except Exception:
+        logger.exception("report_otp_store_failed job_id=%s", job_id)
+        return False
+    return True
 
 
 def otp_resend_allowed(redis_conn, job_id: str, email: str) -> bool:
-    return redis_conn.get(_otp_cooldown_key(job_id, email)) is None
+    try:
+        return redis_conn.get(_otp_cooldown_key(job_id, email)) is None
+    except Exception:
+        logger.exception("report_otp_cooldown_check_failed job_id=%s", job_id)
+        return False
 
 
 def verify_otp(redis_conn, job_id: str, email: str, code: str) -> bool:
-    key = _otp_redis_key(job_id, email)
-    stored = redis_conn.get(key)
-    if stored is None:
+    """Atomic per-code and per-job attempt limits; fail closed if Redis is down."""
+    supplied = (code or "").strip()
+    if not supplied:
         return False
-    expected = stored.decode() if isinstance(stored, bytes) else str(stored)
-    if not secrets.compare_digest(expected.strip(), (code or "").strip()):
+    try:
+        outcome = redis_conn.eval(
+            _OTP_VERIFY_LUA,
+            3,
+            _otp_redis_key(job_id, email),
+            _otp_fail_key(job_id, email),
+            _otp_job_fail_key(job_id),
+            supplied,
+            str(config.DATAROOM_OTP_MAX_VERIFY_ATTEMPTS),
+            str(config.DATAROOM_OTP_JOB_MAX_FAILED_ATTEMPTS),
+            str(config.DATAROOM_OTP_JOB_FAIL_WINDOW_SECONDS),
+            str(config.DATAROOM_OTP_TTL_SECONDS),
+        )
+    except Exception:
+        logger.exception("report_otp_verify_failed job_id=%s", job_id)
         return False
-    redis_conn.delete(key)
-    return True
+    return bool(outcome)
 
 
 def _session_bucket() -> dict[str, Any]:
@@ -269,11 +349,13 @@ def cth_identity_from_request(request: Request, job_id: str) -> str | None:
 
 
 def may_view_report(job: Job, job_id: str) -> bool:
-    """Identity-bound access check (no-op when auth is disabled)."""
-    if report_auth_disabled() or not report_access_configured():
+    """Identity-bound access; fail closed when auth is not configured."""
+    if report_auth_disabled():
         if not config.DATAROOM_SERVE_REPORT_INLINE:
             return False
         return is_report_released(job)
+    if not report_access_configured():
+        return False
     role = session_role_for_job(job_id)
     if role == ROLE_CTH:
         return True

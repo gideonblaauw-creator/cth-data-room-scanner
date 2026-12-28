@@ -42,6 +42,20 @@ Required for all deployments:
 | `MAX_UPLOAD_FILE_BYTES` | Optional; default `26214400` (25 MB per uploaded file) |
 | `UPLOAD_DATA_DIR` | Optional; default `{OUTPUT_DIR}/uploads` — **mount on web + worker** |
 | `UPLOAD_SIGNING_SECRET` | Optional; HMAC for agent file downloads (defaults to `DATAROOM_CALLBACK_TOKEN`) |
+| `DATAROOM_ENV` | `production` (pinned in `compose.yml` for web + worker) |
+| `DATAROOM_SERVE_REPORT_INLINE` | Optional; default `true` — serve HTML at `/status/<job_id>/report` |
+| `DATAROOM_REPORT_ACCESS_SECRET` | **Required** with inline reports — Flask session + OTP HMAC |
+| `DATAROOM_CTH_REVIEWER_TOKEN` | **Required** (or `DATAROOM_CTH_REVIEWER_EMAILS`) — CTH release + review auth |
+| `DATAROOM_CTH_REVIEWER_EMAILS` | Comma-separated CTH reviewer inboxes for OTP login |
+| `DATAROOM_REQUIRE_REPORT_RELEASE` | Optional; default `true` — founders see reports only after CTH release |
+| `DATAROOM_OTP_TTL_SECONDS` | Optional; default `900` — one-time code lifetime |
+| `DATAROOM_OTP_RESEND_COOLDOWN_SECONDS` | Optional; default `60` |
+| `DATAROOM_OTP_MAX_VERIFY_ATTEMPTS` | Optional; default `5` failed guesses per code |
+| `DATAROOM_OTP_JOB_MAX_FAILED_ATTEMPTS` | Optional; default `25` failed guesses per job per hour |
+| `DATAROOM_OTP_JOB_FAIL_WINDOW_SECONDS` | Optional; default `3600` |
+| `DATAROOM_SESSION_TTL_SECONDS` | Optional; default `86400` — verified session lifetime |
+
+Do **not** set `DATAROOM_REPORT_AUTH_DISABLED` in production (startup rejects it). Missing `DATAROOM_REPORT_ACCESS_SECRET` denies report access instead of exposing released HTML.
 
 ### In-process mode (`DATAROOM_AI_MODE=inprocess`, default)
 

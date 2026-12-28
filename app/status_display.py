@@ -237,19 +237,19 @@ def build_status_context(
         rq_result=rq_result,
         access_granted=access_granted,
     )
-    result_lines: list[str] = _submission_contact_lines(job, ui_lang=ui_lang)
-
-    show_scores = access_granted or status_key not in ("finished", "pending_review")
-    agent_payload = get_agent_result(job)
-    if show_scores and isinstance(agent_payload, dict):
-        result_lines.extend(_public_result_lines(agent_payload, ui_lang=ui_lang))
-    elif show_scores and isinstance(rq_result, dict) and status_key in (
-        "finished",
-        "pending_review",
-    ):
-        result_lines.extend(_public_result_lines(rq_result, ui_lang=ui_lang))
-    elif show_scores and result_text:
-        result_lines.extend(filter_summary_text(result_text))
+    result_lines: list[str] = []
+    if access_granted:
+        result_lines.extend(_submission_contact_lines(job, ui_lang=ui_lang))
+        agent_payload = get_agent_result(job)
+        if isinstance(agent_payload, dict):
+            result_lines.extend(_public_result_lines(agent_payload, ui_lang=ui_lang))
+        elif isinstance(rq_result, dict) and status_key in (
+            "finished",
+            "pending_review",
+        ):
+            result_lines.extend(_public_result_lines(rq_result, ui_lang=ui_lang))
+        elif result_text:
+            result_lines.extend(filter_summary_text(result_text))
 
     return {
         "status": status_key,
@@ -257,7 +257,7 @@ def build_status_context(
         "status_css": STATUS_CSS.get(status_key, status_key),
         "report_link": report_link,
         "result_lines": result_lines,
-        "share_note": share_note_from_job(job),
+        "share_note": share_note_from_job(job) if access_granted else None,
         "error": sanitize_user_error(error_text, ui_lang=ui_lang) if error_text else None,
         "report_auth_required": report_auth_required,
         "auth_panel": auth_panel,
