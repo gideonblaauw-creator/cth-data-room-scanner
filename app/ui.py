@@ -464,6 +464,12 @@ FORM_HTML = """<!DOCTYPE html>
       <p class="status-note">{% if ui_lang == 'en' %}Your report is under CTH review. You will get access after release.{% else %}Tu informe está en revisión de CTH. Tendrás acceso cuando se publique.{% endif %}</p>
       {% elif status == 'pending_review' and access_granted %}
       <p class="status-note">{% if ui_lang == 'en' %}Report is ready for CTH review. Release it when appropriate.{% else %}Informe listo para revisión CTH. Publícalo cuando corresponda.{% endif %}</p>
+      {% if show_release_form and release_csrf_token %}
+      <form method="post" action="{{ url_for('release_report_browser', job_id=job_id) }}" class="report-release-form">
+        <input type="hidden" name="csrf_token" value="{{ release_csrf_token }}">
+        <button type="submit" class="btn-primary">{% if ui_lang == 'en' %}Release report{% else %}Publicar informe{% endif %}</button>
+      </form>
+      {% endif %}
       {% endif %}
       {% if result_lines %}
       <ul class="result-lines">

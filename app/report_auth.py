@@ -173,6 +173,23 @@ def generate_otp_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
+def form_csrf_token(*, job_id: str, action: str) -> str:
+    """HMAC CSRF token for browser POST actions (release, etc.)."""
+    message = f"{action}\0{job_id}".encode("utf-8")
+    digest = hmac.new(flask_secret_bytes(), message, hashlib.sha256).hexdigest()
+    return digest
+
+
+def verify_form_csrf(
+    supplied: str | None,
+    *,
+    job_id: str,
+    action: str,
+) -> bool:
+    expected = form_csrf_token(job_id=job_id, action=action)
+    return secrets.compare_digest(expected, (supplied or "").strip())
+
+
 def store_otp(redis_conn, job_id: str, email: str, code: str) -> bool:
     """Store OTP; returns False if Redis is unavailable (fail closed)."""
     try:
