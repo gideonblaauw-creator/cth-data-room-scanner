@@ -116,6 +116,92 @@ class TestReportAccessGate:
             grant_job_access("job-1", role=ROLE_CTH, email="reviewer@cleantechhub.net")
             assert may_view_report(job, "job-1") is True
 
+    def test_verify_form_includes_email_on_code_form(self, secured_report_env, monkeypatch):
+        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+        job = _finished_job({"report_release_status": "pending"})
+        with patch("app.main.Redis") as redis_cls, patch("app.main.Queue"):
+            conn = MagicMock()
+            conn.ping.return_value = True
+            redis_cls.from_url.return_value = conn
+            from app.main import create_app
+
+            app = create_app()
+        with patch("app.main.Job") as job_cls, patch(
+            "app.main.sweep_agent_timeouts"
+        ), patch("app.main.apply_agent_timeout_for_job"):
+            job_cls.fetch.return_value = job
+            res = app.test_client().get("/dataroom/status/job-1")
+        assert res.status_code == 200
+        text = res.data.decode("utf-8")
+        assert text.count('name="email"') >= 2
+        assert 'action="/dataroom/status/job-1/auth/verify"' in text
+
+    def test_verify_shows_generic_error_for_wrong_email(
+        self, secured_report_env, monkeypatch
+    ):
+        from fakeredis import FakeRedis
+
+        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+        job = _finished_job({"report_release_status": "pending"})
+        fake = FakeRedis()
+        store_otp(fake, "job-1", "founder@example.com", "123456")
+        with patch("app.main.Redis") as redis_cls, patch("app.main.Queue"):
+            redis_cls.from_url.return_value = fake
+            from app.main import create_app
+
+            app = create_app()
+        with patch("app.main.Job") as job_cls:
+            job_cls.fetch.return_value = job
+            client = app.test_client()
+            res = client.post(
+                "/dataroom/status/job-1/auth/verify?ui_lang=en",
+                data={"email": "other@example.com", "code": "123456"},
+                follow_redirects=False,
+            )
+        text = res.data.decode("utf-8")
+        assert res.status_code == 200
+        assert "does not match" not in text
+        assert "authorized for CTH" not in text
+        assert "Invalid or expired code" in text
+
+    def test_release_browser_form_for_cth_session(
+        self, secured_report_env, monkeypatch
+    ):
+        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+        job = _finished_job({"report_release_status": "pending"})
+        mark_scan_awaiting_review(job)
+        with patch("app.main.Redis") as redis_cls, patch("app.main.Queue"):
+            conn = MagicMock()
+            conn.ping.return_value = True
+            redis_cls.from_url.return_value = conn
+            from app.main import create_app
+            from app.report_auth import form_csrf_token
+
+            app = create_app()
+        with patch("app.main.Job") as job_cls, patch(
+            "app.main.sweep_agent_timeouts"
+        ), patch("app.main.apply_agent_timeout_for_job"):
+            job_cls.fetch.return_value = job
+            client = app.test_client()
+            with client.session_transaction() as sess:
+                sess["dataroom_report_auth"] = {
+                    "job-1": {
+                        "role": ROLE_CTH,
+                        "email": "reviewer@cleantechhub.net",
+                        "exp": 9_999_999_999,
+                    }
+                }
+            denied = client.post("/dataroom/status/job-1/release", data={})
+            assert denied.status_code == 302
+            assert job.meta["report_release_status"] != STATUS_RELEASED
+            token = form_csrf_token(job_id="job-1", action="release")
+            ok = client.post(
+                "/dataroom/status/job-1/release",
+                data={"csrf_token": token},
+            )
+        assert ok.status_code == 302
+        assert job.meta["report_release_status"] == STATUS_RELEASED
+
     def test_release_endpoint_requires_cth_auth(self, secured_report_env, monkeypatch):
         job = _finished_job({"report_release_status": "pending"})
         monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")

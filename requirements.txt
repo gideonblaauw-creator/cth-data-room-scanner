@@ -20,4 +20,5 @@ rq>=3.0.1,<4
 # Testing
 pytest>=8.0.0
 fakeredis>=2.23.0
+lupa>=2.0                  # Lua scripts for OTP verify in fakeredis (tests)
 aiosmtpd>=1.4.0
