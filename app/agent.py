@@ -421,10 +421,14 @@ def finalize_agent_success(
     job.meta[META_AGENT_STATE] = AGENT_STATE_COMPLETED
     job.meta["callback_processed"] = True
     job.meta["report_url"] = report_url
+    job.meta["report_html_path"] = html_path
     share_note = share_outcome.status_note(lang=lang)
     if isinstance(share_note, str) and share_note.strip():
         job.meta["share_status_note"] = share_note.strip()
     job.meta[META_AGENT_RESULT] = payload
+    from app.report_release import mark_scan_awaiting_review
+
+    mark_scan_awaiting_review(job)
     job.save_meta()
     if redis_conn is not None:
         unregister_awaiting_job(job.id, redis_conn)

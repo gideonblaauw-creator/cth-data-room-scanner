@@ -62,6 +62,24 @@ class TestDriveUrlValidation:
         assert "No reconocemos ese enlace" in res.text
         queue.enqueue.assert_not_called()
 
+    def test_rejects_drive_file_url(self, app_at_root, mock_redis_queue):
+        _, queue = mock_redis_queue
+        client = app_at_root.test_client()
+        res = client.post(
+            "/scan",
+            data={
+                "drive_url": "https://drive.google.com/file/d/abcdefghij/view",
+                "company_name": "Fixture Co",
+                "full_name": "Test User",
+                "email": "test@fixture.test",
+                "phone": "+57 300 000 0000",
+                "source_mode": "drive",
+            },
+        )
+        assert res.status_code == 200
+        assert "archivo" in res.text or "file" in res.text.lower()
+        queue.enqueue.assert_not_called()
+
     def test_accepts_valid_folder_url(self, app_at_root, mock_redis_queue):
         _, queue = mock_redis_queue
         job = MagicMock()

@@ -227,9 +227,10 @@ class TestFormShareHint:
         app = create_app()
         res = app.test_client().get("/dataroom/")
         assert res.status_code == 200
-        assert "Anyone with the link can view" in res.text
-        assert "Cualquier persona con el enlace puede ver" in res.text
-        assert "service account" not in res.text.lower()
+        assert "Anyone with the link" not in res.text
+        assert "Cualquier persona con el enlace" not in res.text
+        assert "viewer" in res.text.lower()
+        assert "lector" in res.text.lower()
 
 
 class TestHealthAgentMode:
@@ -245,6 +246,38 @@ class TestHealthAgentMode:
 
 
 class TestAgentWorkerSkipsInprocess:
+    def test_upload_runs_inprocess_even_in_agent_mode(self, agent_env, monkeypatch):
+        job = MagicMock()
+        job.id = "upload-job"
+        job.meta = {}
+
+        with (
+            patch("app.tasks.get_current_job", return_value=job),
+            patch("app.tasks.run_scan") as run_scan,
+            patch("app.tasks.notify_job_finished"),
+            patch("app.tasks._upload_file_names", return_value=["deck.pdf"]),
+        ):
+            from scanner.runner import ScanResult
+
+            run_scan.return_value = ScanResult(
+                company_name="Co",
+                slug="co",
+                scan_date="2026-01-01",
+                overall_score=3.0,
+                recommendation="go",
+                html_path="/app/output/co-2026-01.html",
+                pdf_path=None,
+            )
+            from app.tasks import run_scan_job
+
+            run_scan_job(
+                "",
+                "Co",
+                source_mode="upload",
+            )
+        run_scan.assert_called_once()
+        assert run_scan.call_args[0][0].local_upload_dir is not None
+
     def test_run_scan_job_agent_no_drive_or_llm(self, agent_env, monkeypatch):
         job = MagicMock()
         job.id = "worker-job"

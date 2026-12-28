@@ -1,8 +1,11 @@
 """Tests for scanner/crawl.py"""
 
+from unittest.mock import patch
+
 import pytest
 
 from scanner.config import BECAPS_CALIBRATION_FOLDER_ID
+from scanner.drive_link import FOLDER_MIME
 from scanner.crawl import (
     MAX_CONTENT_CHARS_PER_FILE,
     MAX_FILES_TO_READ_FULLY,
@@ -20,11 +23,18 @@ class TestExtractFolderId:
         assert extract_folder_id(url) == "1abcXYZ_123"
 
     def test_raw_id(self):
-        assert extract_folder_id("1sg4TlFoP2_YVYmDdxuacC3Gs4kpB0Bd_") == "1sg4TlFoP2_YVYmDdxuacC3Gs4kpB0Bd_"
+        with patch("scanner.drive_link.optional_drive_client") as mock_client:
+            drive = mock_client.return_value
+            drive.get_file_metadata.return_value = {"mimeType": FOLDER_MIME}
+            fid = "abcdefghijklmnop"
+            assert extract_folder_id(fid) == fid
 
     def test_url_with_query(self):
         url = "https://drive.google.com/open?id=abc123def456"
-        assert extract_folder_id(url) == "abc123def456"
+        with patch("scanner.drive_link.optional_drive_client") as mock_client:
+            drive = mock_client.return_value
+            drive.get_file_metadata.return_value = {"mimeType": FOLDER_MIME}
+            assert extract_folder_id(url) == "abc123def456"
 
     def test_invalid_raises(self):
         with pytest.raises(ValueError):

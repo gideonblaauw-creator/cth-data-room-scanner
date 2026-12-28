@@ -65,7 +65,12 @@ FOLDER_MIME = "application/vnd.google-apps.folder"
 
 def extract_folder_id(url_or_id: str) -> str:
     """Extract Google Drive folder ID from URL or raw ID."""
-    folder_id, err = parse_drive_folder(url_or_id)
+    from scanner.drive_link import optional_drive_client, resolve_submission_folder_url  # noqa: PLC0415
+
+    drive = optional_drive_client()
+    folder_id, err = resolve_submission_folder_url(
+        url_or_id, drive=drive, require_drive_proof=True
+    )
     if err:
         raise ValueError(err)
     assert folder_id is not None
@@ -77,24 +82,10 @@ def parse_drive_folder(url_or_id: str) -> tuple[str | None, str | None]:
     Parse a Drive folder URL or ID.
     Returns (folder_id, None) on success or (None, friendly_error) on failure.
     """
-    text = (url_or_id or "").strip()
-    if not text:
-        return None, "Introduce un enlace de carpeta de Google Drive o un ID de carpeta válido."
+    from scanner.drive_link import optional_drive_client, resolve_submission_folder_url  # noqa: PLC0415
 
-    match = re.search(r"/folders/([a-zA-Z0-9_-]+)", text)
-    if match:
-        return match.group(1), None
-    match = re.search(r"[?&]id=([a-zA-Z0-9_-]+)", text)
-    if match:
-        return match.group(1), None
-    if re.fullmatch(r"[a-zA-Z0-9_-]{10,}", text):
-        return text, None
-
-    return (
-        None,
-        "No reconocemos ese enlace. Usa un enlace tipo "
-        "https://drive.google.com/drive/folders/… o el ID de la carpeta (mín. 10 caracteres).",
-    )
+    drive = optional_drive_client()
+    return resolve_submission_folder_url(url_or_id, drive=drive)
 
 
 def _mime_to_type(mime: str, name: str) -> str:

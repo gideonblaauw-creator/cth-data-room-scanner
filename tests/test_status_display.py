@@ -41,11 +41,7 @@ def test_mask_email_and_phone():
     assert "***" in mask_phone_for_display("+573001234567")
 
 
-def test_submission_lines_mask_pii():
-    from unittest.mock import MagicMock
-
-    from app.status_display import build_status_context
-
+def test_submission_lines_hidden_without_access():
     job = MagicMock()
     job.meta = {
         "submission": {
@@ -55,12 +51,63 @@ def test_submission_lines_mask_pii():
             "source_mode": "drive",
         }
     }
-    ctx = build_status_context(job, status_key="started", result_text=None, error_text=None)
+    ctx = build_status_context(
+        job,
+        job_id="job-mask",
+        status_key="started",
+        result_text=None,
+        error_text=None,
+        access_granted=False,
+    )
+    assert ctx["result_lines"] == []
+
+
+def test_submission_lines_mask_pii_when_access_granted():
+    job = MagicMock()
+    job.meta = {
+        "submission": {
+            "full_name": "Ada Lovelace",
+            "email": "ada@fixture.test",
+            "phone": "+573001234567",
+            "source_mode": "drive",
+        }
+    }
+    ctx = build_status_context(
+        job,
+        job_id="job-mask",
+        status_key="started",
+        result_text=None,
+        error_text=None,
+        access_granted=True,
+    )
     joined = " ".join(ctx["result_lines"])
     assert "ada@fixture.test" not in joined
     assert "+573001234567" not in joined
     assert "Ada Lovelace" in joined
     assert "@" in joined
+
+
+def test_scan_results_hidden_without_access():
+    job = MagicMock()
+    job.meta = {
+        META_AGENT_STATE: AGENT_STATE_COMPLETED,
+        META_AGENT_RESULT: {
+            "company_name": "Secret Co",
+            "overall_score": 4.2,
+            "recommendation": "go",
+        },
+    }
+    ctx = build_status_context(
+        job,
+        job_id="job-hidden",
+        status_key="started",
+        result_text="Score: 9.9/5.0 — confidential",
+        error_text=None,
+        access_granted=False,
+    )
+    joined = " ".join(ctx["result_lines"])
+    assert "Secret" not in joined
+    assert "Score" not in joined
 
 
 def test_public_result_lines_localized():
@@ -95,11 +142,13 @@ def test_build_status_context_report_link():
     }
     ctx = build_status_context(
         job,
+        job_id="job-report",
         status_key="finished",
         result_text=None,
         error_text=None,
         rq_result=None,
         ui_lang="en",
+        access_granted=True,
     )
     assert ctx["status_label"] == "Report ready"
     assert ctx["report_link"] == "https://docs.google.com/document/d/doc1/edit"
@@ -125,10 +174,12 @@ def test_build_status_context_spanish_result_labels():
     }
     ctx = build_status_context(
         job,
+        job_id="job-es",
         status_key="finished",
         result_text=None,
         error_text=None,
         ui_lang="es",
+        access_granted=True,
     )
     joined = " ".join(ctx["result_lines"])
     assert "Empresa:" in joined

@@ -13,7 +13,7 @@ class TestDryRunPipeline:
         monkeypatch.setattr(cfg, "OUTPUT_DIR", tmp_path)
 
         req = ScanRequest(
-            drive_url_or_id="dry-run-test-folder",
+            drive_url_or_id="https://drive.google.com/drive/folders/dryrunfold",
             company_name="DryRun Co",
             lang="es",
             dry_run=True,

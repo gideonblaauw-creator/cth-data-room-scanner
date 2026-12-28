@@ -23,6 +23,7 @@ services:
       - .env
     environment:
       - REDIS_URL=redis://redis:6379/0
+      - DATAROOM_ENV=production
       - APP_HOST=0.0.0.0
       - PORT=${PORT:-8095}
       - APP_PORT=${PORT:-8095}
@@ -43,6 +44,7 @@ services:
       - .env
     environment:
       - REDIS_URL=redis://redis:6379/0
+      - DATAROOM_ENV=production
       - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
     volumes:
       - ./output:/app/output
