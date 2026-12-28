@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 import scanner.config as cfg
 from app.submission_gates import (
+    assert_recorded_privacy_or_raise,
     confirm_nda_for_job,
     validate_api_submission_payload,
     worker_hold_for_nda,
@@ -36,3 +37,16 @@ def test_confirm_nda_records_reviewer():
     payload = confirm_nda_for_job(job, reviewer="reviewer@cth.test")
     assert payload["nda_confirmed_by"] == "reviewer@cth.test"
     assert job.meta["submission"]["nda_confirmed_at"]
+
+
+def test_assert_privacy_requires_durable_redis_record(monkeypatch):
+    monkeypatch.setattr(cfg, "privacy_authorization_required", lambda: True)
+    monkeypatch.setattr(cfg, "REDIS_URL", "redis://fakeredis/0")
+    job = MagicMock()
+    job.id = "meta-only-job"
+    job.meta = {
+        "submission": {"privacy_authorization_at": "2026-12-28T12:00:00+00:00"}
+    }
+    with patch("app.privacy_authorization_store.load_authorization_record", return_value=None):
+        with pytest.raises(ValueError, match="durable authorization record"):
+            assert_recorded_privacy_or_raise(job)

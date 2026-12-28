@@ -213,7 +213,6 @@ class TestFormConsentEnforcement:
         job.id = "consent-job-1"
         queue.enqueue.return_value = job
         with (
-            patch("app.main.persist_submission_on_job"),
             patch("app.notify.notify_submission"),
             patch("app.growth_desk.on_submission_enqueued"),
             patch("scanner.drive_access_guard.assert_drive_not_publicly_shared"),

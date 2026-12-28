@@ -58,15 +58,14 @@ def test_enqueue_persists_submission_meta(app_at_root, mock_redis_queue):
     queue.enqueue.return_value = job
 
     with (
-        patch("app.main.persist_submission_on_job") as persist,
         patch("app.notify.notify_submission"),
         patch("app.growth_desk.on_submission_enqueued"),
     ):
         res = app_at_root.test_client().post("/scan", data=_form_fields(), follow_redirects=False)
     assert res.status_code == 302
-    persist.assert_called_once()
-    persisted_job, record = persist.call_args[0]
-    assert persisted_job.id == "meta-job-1"
+    enqueue_kwargs = queue.enqueue.call_args.kwargs
+    assert enqueue_kwargs.get("meta", {}).get("submission")
+    record = enqueue_kwargs["meta"]["submission"]
     assert record["full_name"] == "Test User"
     assert record["email"] == "founder@meta.test"
     assert record["phone"] == "+573001234567"

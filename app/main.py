@@ -43,7 +43,7 @@ from app.submission_files import (
     save_job_uploads,
     verify_signed_upload,
 )
-from app.submission_meta import build_submission_record, persist_submission_on_job
+from app.submission_meta import build_submission_record
 from app.validation import (
     legacy_contact_display,
     normalize_phone_e164,
@@ -406,6 +406,29 @@ def create_app() -> Flask:
             privacy_notice_version=privacy_fields.get("privacy_notice_version"),
             marketing_consent=privacy_fields.get("marketing_consent"),
         )
+        if privacy_fields.get("privacy_authorization_at"):
+            from app.privacy_authorization_store import persist_authorization_record
+
+            try:
+                persist_authorization_record(
+                    redis_conn,
+                    job_id,
+                    {
+                        **privacy_fields,
+                        "company_name": company_name,
+                        "email": email,
+                    },
+                )
+            except Exception:
+                logging.getLogger(__name__).exception(
+                    "Failed to persist privacy authorization before enqueue job_id=%s",
+                    job_id,
+                )
+                return render_error(
+                    "No pudimos registrar tu autorización. Intenta de nuevo. "
+                    "/ We could not record your authorization. Please try again."
+                )
+
         job_timeout = _scan_job_timeout(source_mode)
         job = queue.enqueue(
             run_scan_job,
@@ -421,20 +444,8 @@ def create_app() -> Flask:
             job_timeout=job_timeout,
             result_ttl=86400,
             job_id=job_id,
+            meta={"submission": submission_record},
         )
-        persist_submission_on_job(job, submission_record)
-        if privacy_fields.get("privacy_authorization_at"):
-            from app.privacy_authorization_store import persist_authorization_record
-
-            persist_authorization_record(
-                redis_conn,
-                job_id,
-                {
-                    **privacy_fields,
-                    "company_name": company_name,
-                    "email": email,
-                },
-            )
         from app.growth_desk import on_submission_enqueued
 
         on_submission_enqueued(job)

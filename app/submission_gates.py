@@ -132,6 +132,15 @@ def _submission_with_stored_authorization(job: Job) -> dict[str, Any]:
 def assert_recorded_privacy_or_raise(job: Job) -> None:
     if not config.privacy_authorization_required():
         return
+    from redis import Redis
+
+    from app.privacy_authorization_store import load_authorization_record
+
+    stored = load_authorization_record(Redis.from_url(config.REDIS_URL), job.id)
+    if not stored or not has_recorded_authorization(stored):
+        raise ValueError(
+            "privacy authorization required but durable authorization record missing"
+        )
     submission = _submission_with_stored_authorization(job)
     if not has_recorded_authorization(submission):
         raise ValueError("privacy authorization required but not recorded")
