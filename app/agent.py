@@ -100,7 +100,7 @@ def _webhook_payload(
     source: str = "drive",
     uploaded_files: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    return {
+    payload = {
         "submission_id": submission_id,
         "company": company,
         "contact": contact,
@@ -114,6 +114,25 @@ def _webhook_payload(
         "lang": lang,
         "context_notes": context_notes,
     }
+    if source == "drive" and drive_url:
+        payload["requirements"] = {
+            "drive_access_check": {
+                "description_en": (
+                    "Before reading documents, confirm the folder and its files "
+                    "are not shared with 'Anyone with the link' or domain-wide "
+                    "access. Set callback field drive_access_verified to true "
+                    "only after that check passes."
+                ),
+                "description_es": (
+                    "Antes de leer documentos, confirma que la carpeta y sus "
+                    "archivos no están compartidos como «cualquiera con el enlace» "
+                    "ni con acceso amplio de dominio. Envía drive_access_verified "
+                    "true en el callback solo si la verificación pasó."
+                ),
+                "callback_field": "drive_access_verified",
+            }
+        }
+    return payload
 
 
 def dispatch_agent_scan(
@@ -214,7 +233,10 @@ def verify_callback_auth(auth_header: str | None) -> bool:
 
 
 def validate_callback_body(
-    body: dict[str, Any], submission_id: str
+    body: dict[str, Any],
+    submission_id: str,
+    *,
+    require_drive_access_verified: bool = False,
 ) -> tuple[str, dict[str, Any] | None, str | None, str | None]:
     """
     Returns (kind, result_dict, report_url, error_message).
@@ -235,6 +257,12 @@ def validate_callback_body(
         if err is not None and not isinstance(err, str):
             raise ValueError("error must be a string")
         return "failed", None, None, (err or "Agent reported failure")
+
+    if require_drive_access_verified and body.get("drive_access_verified") is not True:
+        raise ValueError(
+            "drive_access_verified must be true when status is completed "
+            "(Drive must not be public or domain-wide before results are accepted)"
+        )
 
     result = body.get("result")
     if not isinstance(result, dict):
@@ -397,7 +425,11 @@ def finalize_agent_success(
 ) -> dict[str, Any]:
     company_name = scoring.get("company", {}).get("name", "Company")
     html_path, pdf_path = _render_from_scoring(scoring, lang=lang)
-    share_outcome = share_report_resource(report_url, founder_email=founder_email)
+    share_outcome = share_report_resource(
+        report_url,
+        founder_email=founder_email,
+        share_founder=False,
+    )
     overall = scoring.get("overall", {})
     payload = {
         "summary": _build_summary(
@@ -464,7 +496,16 @@ def process_agent_callback(
         fail_agent_job_timeout(job, redis_conn)
         return 200, {"status": "ok", "message": "already timed out"}
 
-    kind, result, report_url, error = validate_callback_body(body, submission_id)
+    submission_meta = (job.meta or {}).get("submission") or {}
+    drive_source = bool(
+        str(submission_meta.get("drive_url") or drive_url or "").strip()
+        and str(submission_meta.get("source_mode") or "drive") != "upload"
+    )
+    kind, result, report_url, error = validate_callback_body(
+        body,
+        submission_id,
+        require_drive_access_verified=drive_source,
+    )
 
     if kind == "failed":
         mark_agent_job_failed(job, error or "Agent reported failure", redis_conn)
@@ -476,7 +517,6 @@ def process_agent_callback(
         )
         return 200, {"status": "ok"}
 
-    submission_meta = (job.meta or {}).get("submission") or {}
     if drive_url:
         folder_id = extract_folder_id(drive_url)
     else:

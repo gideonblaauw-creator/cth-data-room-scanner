@@ -11,7 +11,7 @@ _TRUTHY = frozenset({"on", "1", "true", "yes"})
 
 
 def consent_required() -> bool:
-    return config.growth_desk_enabled()
+    return config.privacy_authorization_required()
 
 
 def parse_checkbox(value: str | None) -> bool:

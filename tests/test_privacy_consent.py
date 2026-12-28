@@ -13,12 +13,14 @@ from app.privacy_consent import (
 
 def test_consent_not_required_when_growth_desk_disabled(monkeypatch):
     monkeypatch.setattr(cfg, "DATAROOM_GROWTH_DESK_ENABLED", False)
+    monkeypatch.setattr(cfg, "privacy_authorization_required", lambda: False)
     assert not consent_required()
     assert validate_privacy_authorization({}, ui_lang="en") is None
 
 
 def test_consent_required_when_enabled(monkeypatch):
     monkeypatch.setattr(cfg, "DATAROOM_GROWTH_DESK_ENABLED", True)
+    monkeypatch.setattr(cfg, "privacy_authorization_required", lambda: True)
     assert consent_required()
     err = validate_privacy_authorization({}, ui_lang="en")
     assert err and "privacy" in err.lower()

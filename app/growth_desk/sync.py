@@ -17,7 +17,6 @@ from app.growth_desk import monday as monday_client
 from app.growth_desk import slack as slack_client
 from app.growth_desk.verdicts import (
     VERDICT_PENDING,
-    recommendation_to_fit_go,
     recommendation_to_verdict,
 )
 from app.notify import send_mail_to_address
@@ -196,7 +195,6 @@ def _run_review_released(
     recommendation: str | None,
 ) -> None:
     job_id = job.id
-    fit_go = recommendation_to_fit_go(recommendation)
     verdict = recommendation_to_verdict(recommendation)
     item_id = growth.get("monday_item_id")
 
@@ -208,7 +206,6 @@ def _run_review_released(
             monday_client.update_submission_item(
                 item_id=str(item_id),
                 verdict=verdict,
-                fit_go=fit_go,
             )
 
     if config.growth_desk_slack_configured() and not growth.get("release_slack_sent"):
@@ -219,7 +216,7 @@ def _run_review_released(
 
 
 def _execute_phase(job: Job, phase: str, **kwargs: Any) -> None:
-    if not config.growth_desk_enabled():
+    if not config.growth_desk_logging_enabled():
         return
     submission = _submission(job)
     if not has_recorded_authorization(submission):
@@ -301,7 +298,7 @@ def recommendation_from_job(job: Job) -> str | None:
 
 def sweep_growth_desk_retries() -> int:
     """Process due retry entries; suitable for cron/RQ scheduler."""
-    if not config.growth_desk_enabled():
+    if not config.growth_desk_logging_enabled():
         return 0
     redis_conn = _redis_conn()
     now = time.time()

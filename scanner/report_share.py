@@ -60,6 +60,8 @@ def share_report_resource(
     *,
     founder_email: str | None = None,
     drive: DriveClient | None = None,
+    share_founder: bool | None = None,
+    share_operator: bool = True,
 ) -> ReportShareResult:
     """
     Share the Drive file/folder behind report_url with the founder (reader) and
@@ -72,7 +74,12 @@ def share_report_resource(
         logger.warning("report_share: no Drive ID in url=%s", report_url[:120])
         return outcome
 
-    if not config.DATAROOM_SHARE_WITH_FOUNDER and not config.DATAROOM_SHARE_WITH_EMAIL:
+    include_founder = (
+        config.DATAROOM_SHARE_WITH_FOUNDER
+        if share_founder is None
+        else share_founder
+    )
+    if not include_founder and not (share_operator and config.DATAROOM_SHARE_WITH_EMAIL):
         return outcome
 
     try:
@@ -83,7 +90,7 @@ def share_report_resource(
         return outcome
 
     targets: list[tuple[str, str]] = []
-    if config.DATAROOM_SHARE_WITH_FOUNDER and founder_email:
+    if include_founder and founder_email:
         if is_valid_share_email(founder_email):
             targets.append(("founder", normalize_share_email(founder_email)))
         else:
@@ -94,7 +101,7 @@ def share_report_resource(
             )
 
     operator = (config.DATAROOM_SHARE_WITH_EMAIL or "").strip()
-    if operator and is_valid_share_email(operator):
+    if share_operator and operator and is_valid_share_email(operator):
         norm_op = normalize_share_email(operator)
         if not any(email == norm_op for _role, email in targets):
             targets.append(("operator", norm_op))

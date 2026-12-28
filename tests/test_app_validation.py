@@ -86,7 +86,10 @@ class TestDriveUrlValidation:
         job.id = "valid-job"
         queue.enqueue.return_value = job
 
-        with patch("app.notify.notify_submission") as notify:
+        with (
+            patch("app.notify.notify_submission") as notify,
+            patch("scanner.drive_access_guard.assert_drive_not_publicly_shared"),
+        ):
             client = app_at_root.test_client()
             res = client.post(
                 "/scan",

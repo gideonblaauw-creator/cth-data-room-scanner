@@ -37,7 +37,8 @@ DATAROOM_AI_MODE = os.getenv("DATAROOM_AI_MODE", "inprocess").strip().lower()
 DATAROOM_AGENT_WEBHOOK_URL = os.getenv("DATAROOM_AGENT_WEBHOOK_URL", "").strip()
 DATAROOM_AGENT_WEBHOOK_SECRET = os.getenv("DATAROOM_AGENT_WEBHOOK_SECRET", "").strip()
 DATAROOM_CALLBACK_TOKEN = os.getenv("DATAROOM_CALLBACK_TOKEN", "").strip()
-DATAROOM_AGENT_TIMEOUT_MINUTES = int(os.getenv("DATAROOM_AGENT_TIMEOUT_MINUTES", "120"))
+_AGENT_TIMEOUT_MINUTES = int(os.getenv("DATAROOM_AGENT_TIMEOUT_MINUTES", "120"))
+DATAROOM_AGENT_TIMEOUT_MINUTES = _AGENT_TIMEOUT_MINUTES
 DATAROOM_PUBLIC_BASE_URL = os.getenv(
     "DATAROOM_PUBLIC_BASE_URL", "https://apps.cleantechhub.net"
 ).strip()
@@ -134,7 +135,8 @@ UPLOAD_DATA_DIR = Path(
 MAX_UPLOAD_FILE_BYTES = int(
     os.getenv("MAX_UPLOAD_FILE_BYTES", str(25 * 1024 * 1024))
 )
-UPLOAD_URL_TTL_SECONDS = int(os.getenv("UPLOAD_URL_TTL_SECONDS", str(7 * 24 * 3600)))
+_DEFAULT_UPLOAD_URL_TTL = str(max(30 * 60, _AGENT_TIMEOUT_MINUTES * 60))
+UPLOAD_URL_TTL_SECONDS = int(os.getenv("UPLOAD_URL_TTL_SECONDS", _DEFAULT_UPLOAD_URL_TTL))
 UPLOAD_SIGNING_SECRET = os.getenv("UPLOAD_SIGNING_SECRET", "").strip()
 
 DATAROOM_ENV = os.getenv("DATAROOM_ENV", "").strip().lower()
@@ -160,6 +162,19 @@ DATAROOM_PRIVACY_NOTICE_URL = os.getenv(
     "DATAROOM_PRIVACY_NOTICE_URL",
     "https://cleantechhub.net/aviso-privacidad",
 ).strip()
+_DATAROOM_PRIVACY_AUTHORIZATION_REQUIRED_RAW = os.getenv(
+    "DATAROOM_PRIVACY_AUTHORIZATION_REQUIRED", ""
+).strip()
+_NDA_GATE_DEFAULT = "true" if (os.getenv("DATAROOM_ENV", "").strip().lower() == "production") else "false"
+_DATAROOM_NDA_GATE_ENABLED_RAW = os.getenv(
+    "DATAROOM_NDA_GATE_ENABLED", _NDA_GATE_DEFAULT
+).strip()
+DATAROOM_NDA_GATE_ENABLED = _DATAROOM_NDA_GATE_ENABLED_RAW.lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
 GROWTH_DESK_SOURCE_APP = "DataroomScanner"
 MONDAY_API_TOKEN = os.getenv("MONDAY_API_TOKEN", "").strip()
 MONDAY_API_URL = os.getenv("MONDAY_API_URL", "https://api.monday.com/v2").strip()
@@ -193,16 +208,51 @@ GROWTH_DESK_RETRY_QUEUE_KEY = os.getenv(
 GROWTH_DESK_MAX_RETRY_ATTEMPTS = int(os.getenv("GROWTH_DESK_MAX_RETRY_ATTEMPTS", "5"))
 
 
-def growth_desk_enabled() -> bool:
+def growth_desk_logging_enabled() -> bool:
+    """Monday + Slack sync only — not Ley 1581 authorization."""
     return DATAROOM_GROWTH_DESK_ENABLED
 
 
+def growth_desk_enabled() -> bool:
+    return growth_desk_logging_enabled()
+
+
 def growth_desk_monday_configured() -> bool:
-    return growth_desk_enabled() and bool(MONDAY_API_TOKEN and MONDAY_BOARD_ID)
+    return growth_desk_logging_enabled() and bool(MONDAY_API_TOKEN and MONDAY_BOARD_ID)
 
 
 def growth_desk_slack_configured() -> bool:
-    return growth_desk_enabled() and bool(DATAROOM_GROWTH_SLACK_WEBHOOK_URL)
+    return growth_desk_logging_enabled() and bool(DATAROOM_GROWTH_SLACK_WEBHOOK_URL)
+
+
+def privacy_notice_configured() -> bool:
+    return bool((DATAROOM_PRIVACY_NOTICE_URL or "").strip())
+
+
+def privacy_authorization_required() -> bool:
+    if _DATAROOM_PRIVACY_AUTHORIZATION_REQUIRED_RAW:
+        return _DATAROOM_PRIVACY_AUTHORIZATION_REQUIRED_RAW.lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        )
+    return is_production()
+
+
+def nda_gate_enabled() -> bool:
+    return DATAROOM_NDA_GATE_ENABLED
+
+
+def assert_privacy_authorization_ready() -> None:
+    """Production fail-closed when authorization is required without a notice URL."""
+    if not privacy_authorization_required():
+        return
+    if not privacy_notice_configured() and is_production():
+        raise RuntimeError(
+            "DATAROOM_PRIVACY_NOTICE_URL must be set when privacy authorization "
+            "is required in production"
+        )
 
 
 def ops_base_url() -> str:

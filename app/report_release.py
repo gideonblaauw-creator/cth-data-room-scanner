@@ -62,6 +62,9 @@ def release_report_for_job(job: Job, *, reviewer: str) -> dict[str, Any]:
     from app.growth_desk.sync import on_review_released, recommendation_from_job
 
     on_review_released(job, recommendation=recommendation_from_job(job))
+    from app.founder_share import share_report_with_founder_on_release
+
+    share_report_with_founder_on_release(job)
     return {
         "status": STATUS_RELEASED,
         "released_at": job.meta[META_RELEASED_AT],

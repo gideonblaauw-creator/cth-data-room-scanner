@@ -199,10 +199,14 @@ def _render_form(**kwargs):
     if ui_lang not in ("es", "en"):
         ui_lang = "es"
     kwargs["ui_lang"] = ui_lang
-    kwargs.setdefault("growth_desk_enabled", scanner_config.growth_desk_enabled())
+    kwargs.setdefault(
+        "privacy_authorization_required",
+        scanner_config.privacy_authorization_required(),
+    )
     kwargs.setdefault(
         "privacy_notice_url", scanner_config.DATAROOM_PRIVACY_NOTICE_URL
     )
+    kwargs.setdefault("nda_gate_enabled", scanner_config.nda_gate_enabled())
     job_id = kwargs.get("job_id")
     if job_id:
         kwargs.update(_lang_toggle_urls("job_status", job_id=job_id))
@@ -230,6 +234,7 @@ def create_app() -> Flask:
     from app.report_auth import assert_report_access_ready, flask_secret_bytes
 
     scanner_config.assert_upload_signing_ready()
+    scanner_config.assert_privacy_authorization_ready()
     assert_report_access_ready()
     application_root = scanner_config.APPLICATION_ROOT
     app = Flask(__name__, static_folder="static", static_url_path="/static")
@@ -346,9 +351,22 @@ def create_app() -> Flask:
             )
 
         if has_drive:
-            _folder_id, drive_err = parse_drive_folder(drive_url)
+            folder_id, drive_err = parse_drive_folder(drive_url)
             if drive_err:
                 return render_error(drive_err)
+            from scanner.drive_access_guard import (
+                DriveAccessCheckError,
+                assert_drive_not_publicly_shared,
+            )
+
+            try:
+                assert_drive_not_publicly_shared(folder_id)
+            except FileNotFoundError:
+                logger.info(
+                    "Drive credentials unavailable on web — deferring permission check"
+                )
+            except DriveAccessCheckError as exc:
+                return render_error(exc.bilingual_message())
             source_mode = "drive"
         else:
             drive_url = ""
@@ -620,6 +638,70 @@ def create_app() -> Flask:
             release_report_for_job(job, reviewer=reviewer)
         except ValueError:
             return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+
+    @app.route("/api/internal/review/<job_id>/confirm-nda", methods=["POST"])
+    def confirm_nda_api(job_id: str):
+        from app.report_auth import cth_identity_from_request, verify_cth_bearer
+        from app.submission_gates import confirm_nda_for_job
+        from app.tasks import enqueue_scan_from_submission
+
+        if not verify_cth_bearer(request):
+            identity = cth_identity_from_request(request, job_id)
+            if not identity:
+                return {"error": "unauthorized"}, 401
+        try:
+            job = Job.fetch(job_id, connection=redis_conn)
+        except Exception:
+            return {"error": "not found"}, 404
+        reviewer = (
+            cth_identity_from_request(request, job_id) or "bearer-token"
+        )
+        try:
+            payload = confirm_nda_for_job(job, reviewer=reviewer)
+        except ValueError as exc:
+            return {"error": str(exc)}, 400
+        enqueue_scan_from_submission(queue, job)
+        payload["scan_requeued"] = True
+        return payload, 200
+
+    @app.route("/status/<job_id>/confirm-nda", methods=["POST"])
+    def confirm_nda_browser(job_id: str):
+        from app.report_auth import (
+            ROLE_CTH,
+            cth_identity_from_request,
+            report_access_configured,
+            session_role_for_job,
+            verify_form_csrf,
+        )
+        from app.submission_gates import confirm_nda_for_job, scan_hold_status_key
+        from app.tasks import enqueue_scan_from_submission
+
+        ui_lang = resolve_ui_lang(request)
+        if not report_access_configured():
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        if not verify_form_csrf(
+            request.form.get("csrf_token"),
+            job_id=job_id,
+            action="confirm_nda",
+        ):
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        if session_role_for_job(job_id) != ROLE_CTH:
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        reviewer = cth_identity_from_request(request, job_id)
+        if not reviewer:
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        try:
+            job = Job.fetch(job_id, connection=redis_conn)
+        except Exception:
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        if scan_hold_status_key(job) != "awaiting_nda":
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        try:
+            confirm_nda_for_job(job, reviewer=reviewer)
+        except ValueError:
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        enqueue_scan_from_submission(queue, job)
         return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
 
     @app.route("/api/internal/review/<job_id>/release", methods=["POST"])

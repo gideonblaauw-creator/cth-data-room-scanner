@@ -109,6 +109,13 @@ def run_scan(req: ScanRequest) -> ScanResult:
             company_name=req.company_name,
         )
     else:
+        from scanner.drive_access_guard import DriveAccessCheckError, assert_drive_not_publicly_shared
+
+        logger.info("runner: verifying Drive permissions for %s", folder_id)
+        try:
+            assert_drive_not_publicly_shared(folder_id)
+        except DriveAccessCheckError as exc:
+            raise ValueError(exc.bilingual_message()) from exc
         logger.info("runner: crawling folder %s", folder_id)
         tree = crawl_folder(folder_id)
 

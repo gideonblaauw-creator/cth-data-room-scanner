@@ -11,6 +11,7 @@ from typing import Any
 
 from redis import Redis
 from rq import get_current_job
+from rq.job import Job
 
 from app.agent import (
     META_AGENT_DISPATCHED_AT,
@@ -92,6 +93,52 @@ def _ensure_submission_meta(
     return record
 
 
+def enqueue_scan_from_submission(queue, job: Job) -> Job:
+    """Re-enqueue a scan after gates (e.g. NDA confirmation) using stored submission meta."""
+    submission = (job.meta or {}).get("submission") or {}
+    contact = legacy_contact_display(
+        full_name=str(submission.get("full_name") or ""),
+        email=str(submission.get("email") or ""),
+        phone=str(submission.get("phone") or ""),
+        contact=str(submission.get("contact") or ""),
+    )
+    try:
+        job.delete()
+    except Exception:
+        logger.exception("Could not delete job %s before re-enqueue", job.id)
+    return queue.enqueue(
+        run_scan_job,
+        str(submission.get("drive_url") or ""),
+        str(submission.get("company_name") or "Company"),
+        str(submission.get("lang") or "es"),
+        str(submission.get("context_notes") or ""),
+        contact,
+        str(submission.get("full_name") or ""),
+        str(submission.get("email") or ""),
+        str(submission.get("phone") or ""),
+        str(submission.get("source_mode") or "drive"),
+        job_id=job.id,
+        result_ttl=86400,
+    )
+
+
+def _drive_guard_before_scan(drive_url: str, source_mode: str) -> None:
+    if source_mode == "upload" or not (drive_url or "").strip():
+        return
+    from scanner.crawl import extract_folder_id
+    from scanner.drive_access_guard import DriveAccessCheckError, assert_drive_not_publicly_shared
+
+    folder_id = extract_folder_id(drive_url)
+    if not folder_id:
+        return
+    try:
+        assert_drive_not_publicly_shared(folder_id)
+    except DriveAccessCheckError as exc:
+        raise ValueError(exc.bilingual_message()) from exc
+    except FileNotFoundError:
+        logger.warning("Drive credentials missing — skipping pre-scan permission check")
+
+
 def run_scan_job(
     drive_url: str,
     company_name: str,
@@ -128,6 +175,13 @@ def run_scan_job(
         context_notes=context_notes,
         source_mode=source_mode,
     )
+
+    from app.submission_gates import mark_worker_nda_hold, worker_hold_for_nda
+
+    if job and worker_hold_for_nda(job):
+        return mark_worker_nda_hold(job)
+
+    _drive_guard_before_scan(drive_url, source_mode)
 
     if is_agent_mode() and source_mode != "upload":
         return _run_agent_scan_job(

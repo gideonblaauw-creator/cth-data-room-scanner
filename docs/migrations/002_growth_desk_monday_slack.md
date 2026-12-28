@@ -19,11 +19,12 @@ No SQL migration. Redis sorted set `cth:growth_desk:retries` (override with `GRO
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `DATAROOM_GROWTH_DESK_ENABLED` | `false` | Master switch: consent UI, server checks, Monday/Slack |
+| `DATAROOM_GROWTH_DESK_ENABLED` | `false` | Master switch: Monday + Slack logging only |
+| `DATAROOM_PRIVACY_AUTHORIZATION_REQUIRED` | production | Ley 1581 authorization (separate from logging; see below) |
 | `DATAROOM_PRIVACY_NOTICE_VERSION` | `2026-12-28` | Stored on each authorized submission |
 | `DATAROOM_PRIVACY_NOTICE_URL` | CTH privacy URL | Linked from consent checkboxes (EN/ES) |
 
-When the flag is **off**, the form and API behave as before (no consent fields, no external logging).
+When logging is **off**, Monday/Slack are inactive. Privacy authorization follows `DATAROOM_PRIVACY_AUTHORIZATION_REQUIRED` (on in production when a notice URL is configured).
 
 ## Monday.com (configure before enabling in production)
 
@@ -68,4 +69,4 @@ Schedule `app.tasks.sweep_growth_desk_retry_jobs` on the worker (same cadence as
 3. Verify Monday board privacy and permissions.
 4. Set `DATAROOM_GROWTH_DESK_ENABLED=true` on web and worker together.
 5. Submit a **synthetic** test job; confirm Monday item and Slack alert.
-6. Complete scan + CTH release; confirm verdict / fit GO update on the same Monday item.
+6. Complete scan + CTH release; confirm verdict updates on the same Monday item (**Fit GO** is set manually after a human call — not by the scanner).

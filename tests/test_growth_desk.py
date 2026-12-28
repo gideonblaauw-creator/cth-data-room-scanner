@@ -122,7 +122,7 @@ class TestGrowthDeskSync:
         assert upd.call_args.kwargs["verdict"] == "Maybe"
         slack.assert_called_once()
 
-    def test_review_released_sets_fit_go(self, growth_env):
+    def test_review_released_does_not_set_fit_go(self, growth_env):
         job = _job_with_submission()
         job.is_finished = True
         job.result = {"recommendation": "go_phase1"}
@@ -135,7 +135,7 @@ class TestGrowthDeskSync:
             patch("app.growth_desk.slack.alert_review_released"),
         ):
             on_review_released(job, recommendation="go_phase1")
-        assert upd.call_args.kwargs["fit_go"] == "GO"
+        assert "fit_go" not in (upd.call_args.kwargs or {})
 
     def test_failure_queues_retry_and_emails_once(self, growth_env, monkeypatch):
         job = _job_with_submission()
@@ -165,6 +165,7 @@ class TestFormConsentEnforcement:
     @pytest.fixture
     def app_growth(self, monkeypatch, tmp_path):
         monkeypatch.setattr(cfg, "DATAROOM_GROWTH_DESK_ENABLED", True)
+        monkeypatch.setattr(cfg, "privacy_authorization_required", lambda: True)
         monkeypatch.delenv("APPLICATION_ROOT", raising=False)
         sa = tmp_path / "sa.json"
         sa.write_text("{}", encoding="utf-8")
@@ -215,6 +216,7 @@ class TestFormConsentEnforcement:
             patch("app.main.persist_submission_on_job"),
             patch("app.notify.notify_submission"),
             patch("app.growth_desk.on_submission_enqueued"),
+            patch("scanner.drive_access_guard.assert_drive_not_publicly_shared"),
         ):
             res = app.test_client().post(
                 "/scan",

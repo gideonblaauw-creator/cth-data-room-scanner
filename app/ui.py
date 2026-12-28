@@ -288,8 +288,8 @@ FORM_HTML = """<!DOCTYPE html>
         placeholder="{% if ui_lang == 'en' %}founder@company.com{% else %}fundador@empresa.com{% endif %}"
         value="{{ email or '' }}">
 
-      <label for="phone">{% if ui_lang == 'en' %}Phone{% else %}Teléfono{% endif %} *</label>
-      <input type="tel" id="phone" name="phone" required autocomplete="tel"
+      <label for="phone">{% if ui_lang == 'en' %}Phone (optional){% else %}Teléfono (opcional){% endif %}</label>
+      <input type="tel" id="phone" name="phone" autocomplete="tel"
         placeholder="+57 300 000 0000"
         pattern="^\+[0-9 ()-]{8,20}$"
         value="{{ phone or '' }}">
@@ -333,7 +333,13 @@ FORM_HTML = """<!DOCTYPE html>
       <textarea id="context_notes" name="context_notes"
         placeholder="{% if ui_lang == 'en' %}Round, stage, founder notes...{% else %}Ronda, etapa, notas del founder...{% endif %}">{{ context_notes or '' }}</textarea>
 
-      {% if growth_desk_enabled %}
+      <div class="nda-notice" role="note" style="margin:16px 0;padding:12px 14px;background:var(--cth-sand-50);border-radius:8px;font-size:0.9rem;line-height:1.45;">
+        <p style="margin:0 0 8px;"><strong>{% if ui_lang == 'en' %}Confidentiality{% else %}Confidencialidad{% endif %}</strong></p>
+        <p style="margin:0 0 6px;">{% if ui_lang == 'en' %}Do not submit a confidential data room until you and CLEANTECHHUB INTERNATIONAL S.L. have signed a mutual NDA.{% else %}No envíes un data room confidencial hasta que tú y CLEANTECHHUB INTERNATIONAL S.L. hayáis firmado un NDA mutuo.{% endif %}</p>
+        <p style="margin:0;">{% if ui_lang == 'en' %}In production, scanning starts only after a CTH reviewer confirms the signed NDA.{% else %}En producción, el escaneo comienza solo cuando un revisor CTH confirma el NDA firmado.{% endif %}</p>
+      </div>
+
+      {% if privacy_authorization_required %}
       <fieldset class="consent-fieldset" style="border:none;padding:0;margin:16px 0 8px;">
         <legend style="font-weight:700;font-size:0.85rem;margin-bottom:8px;color:var(--cth-deep-blue);">
           {% if ui_lang == 'en' %}Data protection (Colombia — Ley 1581){% else %}Protección de datos (Colombia — Ley 1581){% endif %}
@@ -484,6 +490,14 @@ FORM_HTML = """<!DOCTYPE html>
       <form method="post" action="{{ url_for('release_report_browser', job_id=job_id) }}" class="report-release-form">
         <input type="hidden" name="csrf_token" value="{{ release_csrf_token }}">
         <button type="submit" class="btn-primary">{% if ui_lang == 'en' %}Release report{% else %}Publicar informe{% endif %}</button>
+      </form>
+      {% endif %}
+      {% elif status == 'awaiting_nda' %}
+      <p class="status-note">{% if ui_lang == 'en' %}Your submission is on hold until CTH confirms a signed NDA. We will start the scan after confirmation.{% else %}Tu solicitud está en espera hasta que CTH confirme un NDA firmado. Iniciaremos el escaneo tras la confirmación.{% endif %}</p>
+      {% if show_nda_confirm_form and nda_confirm_csrf_token %}
+      <form method="post" action="{{ url_for('confirm_nda_browser', job_id=job_id) }}" class="report-release-form">
+        <input type="hidden" name="csrf_token" value="{{ nda_confirm_csrf_token }}">
+        <button type="submit" class="btn-primary">{% if ui_lang == 'en' %}Confirm signed NDA{% else %}Confirmar NDA firmado{% endif %}</button>
       </form>
       {% endif %}
       {% endif %}
