@@ -10,6 +10,7 @@ There is no SQL database. Submissions live in **RQ job metadata** (`job.meta["su
 |-------|------------|--------|
 | `full_name`, `email`, `phone` | 2026-12 | `phone` optional; name and email required |
 | `privacy_authorization_at`, `nda_confirmed_at` | 2026-12 | Legal gates (production) |
+| Redis `cth:privacy_authorization:{job_id}` | 2026-12 | Ley 1581 proof (no TTL; survives RQ `result_ttl`) |
 | `contact` | legacy | Combined string; still sent on webhooks for older automations |
 | `source_mode` | 2026-12 | `drive` or `upload` |
 | `uploaded_files` | 2026-12 | Agent mode: signed URLs in webhook payload |
@@ -30,7 +31,7 @@ There is no SQL database. Submissions live in **RQ job metadata** (`job.meta["su
 | `DATAROOM_NDA_GATE_ENABLED` | on in production | Hold scans until `POST …/confirm-nda` |
 | `DATAROOM_GROWTH_DESK_ENABLED` | `false` | Monday + Slack logging only (`docs/migrations/002_growth_desk_monday_slack.md`) |
 
-**Retention / deletion:** periods for uploads, reports, Drive copies, and agent workbench data are **pending legal sign-off** — do not enable automatic deletion until documented.
+**Retention / deletion:** periods for uploads, reports, Drive copies, agent workbench data, and Redis keys `cth:privacy_authorization:*` are **pending legal sign-off**. **Gideon** must define and document deletion schedules before enabling automated pruning. Until then, operators delete manually; the app does not expire authorization records automatically.
 
 The worker runs Growth desk retry sweeps on the same interval as agent timeout sweeps when logging is enabled.
 

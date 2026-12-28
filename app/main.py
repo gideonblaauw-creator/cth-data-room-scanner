@@ -85,8 +85,6 @@ def _format_job_error(exc_info: str | None, meta: dict) -> str:
 
 
 def _drive_share_hint_html() -> str | None:
-    if not is_agent_mode():
-        return None
     share_email = scanner_config.DATAROOM_SHARE_WITH_EMAIL
     share_account = "la cuenta de servicio de Google de CTH"
     share_account_en = "CTH's Google service account"
@@ -362,6 +360,10 @@ def create_app() -> Flask:
             try:
                 assert_drive_not_publicly_shared(folder_id)
             except FileNotFoundError:
+                if scanner_config.is_production():
+                    from scanner.drive_access_guard import credentials_unavailable_error
+
+                    return render_error(credentials_unavailable_error().bilingual_message())
                 logger.info(
                     "Drive credentials unavailable on web — deferring permission check"
                 )
@@ -421,6 +423,18 @@ def create_app() -> Flask:
             job_id=job_id,
         )
         persist_submission_on_job(job, submission_record)
+        if privacy_fields.get("privacy_authorization_at"):
+            from app.privacy_authorization_store import persist_authorization_record
+
+            persist_authorization_record(
+                redis_conn,
+                job_id,
+                {
+                    **privacy_fields,
+                    "company_name": company_name,
+                    "email": email,
+                },
+            )
         from app.growth_desk import on_submission_enqueued
 
         on_submission_enqueued(job)

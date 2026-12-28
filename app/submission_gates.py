@@ -105,8 +105,33 @@ def confirm_nda_for_job(job: Job, *, reviewer: str) -> dict[str, Any]:
     }
 
 
-def assert_recorded_privacy_or_raise(submission: Mapping[str, Any]) -> None:
+def _submission_with_stored_authorization(job: Job) -> dict[str, Any]:
+    submission = dict((job.meta or {}).get("submission") or {})
+    if has_recorded_authorization(submission):
+        return submission
+    from redis import Redis
+
+    from app.privacy_authorization_store import load_authorization_record
+    from app.submission_meta import merge_submission_on_job
+
+    stored = load_authorization_record(Redis.from_url(config.REDIS_URL), job.id)
+    if not stored or not has_recorded_authorization(stored):
+        return submission
+    merge = {
+        k: stored[k]
+        for k in (
+            "privacy_authorization_at",
+            "privacy_notice_version",
+            "marketing_consent",
+        )
+        if stored.get(k) is not None
+    }
+    return merge_submission_on_job(job, merge)
+
+
+def assert_recorded_privacy_or_raise(job: Job) -> None:
     if not config.privacy_authorization_required():
         return
+    submission = _submission_with_stored_authorization(job)
     if not has_recorded_authorization(submission):
         raise ValueError("privacy authorization required but not recorded")

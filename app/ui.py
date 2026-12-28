@@ -346,11 +346,11 @@ FORM_HTML = """<!DOCTYPE html>
         </legend>
         <label class="consent-label" style="display:flex;gap:8px;align-items:flex-start;margin-bottom:8px;font-weight:400;">
           <input type="checkbox" name="privacy_consent" value="1" required>
-          <span>{% if ui_lang == 'en' %}I authorize CleantechHUB to process my personal data and data room materials for this due diligence scan, as described in the <a href="{{ privacy_notice_url }}" target="_blank" rel="noopener noreferrer">privacy notice</a>.{% else %}Autorizo a CleantechHUB a tratar mis datos personales y los materiales del data room para este escaneo de due diligence, conforme al <a href="{{ privacy_notice_url }}" target="_blank" rel="noopener noreferrer">aviso de privacidad</a>.{% endif %} *</span>
+          <span>{% if ui_lang == 'en' %}I authorize CLEANTECHHUB INTERNATIONAL S.L. to process my personal data and data room materials for this due diligence scan, as described in the <a href="{{ privacy_notice_url }}" target="_blank" rel="noopener noreferrer">privacy notice</a>.{% else %}Autorizo a CLEANTECHHUB INTERNATIONAL S.L. a tratar mis datos personales y los materiales del data room para este escaneo de due diligence, conforme al <a href="{{ privacy_notice_url }}" target="_blank" rel="noopener noreferrer">aviso de privacidad</a>.{% endif %} *</span>
         </label>
         <label class="consent-label" style="display:flex;gap:8px;align-items:flex-start;font-weight:400;">
           <input type="checkbox" name="marketing_consent" value="1">
-          <span>{% if ui_lang == 'en' %}Optional: I agree to receive occasional updates about CleanTech Hub programs (see the <a href="{{ privacy_notice_url }}" target="_blank" rel="noopener noreferrer">privacy notice</a>).{% else %}Opcional: acepto recibir novedades ocasionales sobre programas de CleanTech Hub (ver <a href="{{ privacy_notice_url }}" target="_blank" rel="noopener noreferrer">aviso de privacidad</a>).{% endif %}</span>
+          <span>{% if ui_lang == 'en' %}Optional: I agree to receive occasional marketing about CleantechHUB Growth services (see the <a href="{{ privacy_notice_url }}" target="_blank" rel="noopener noreferrer">privacy notice</a>).{% else %}Opcional: acepto recibir comunicaciones comerciales ocasionales sobre servicios CleantechHUB Growth (ver <a href="{{ privacy_notice_url }}" target="_blank" rel="noopener noreferrer">aviso de privacidad</a>).{% endif %}</span>
         </label>
       </fieldset>
       {% endif %}

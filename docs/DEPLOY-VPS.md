@@ -84,6 +84,8 @@ Do **not** set `DATAROOM_REPORT_AUTH_DISABLED` in production (startup rejects it
 
 No `ANTHROPIC_API_KEY` on the VPS worker. The worker POSTs each submission to a Cursor/Grok agent webhook; the agent crawls Drive, scores, uploads the report, and POSTs results back.
 
+**Before enabling agent mode in production:** run a controlled test with a non-production Drive folder and confirm the workbench performs the Drive sharing check **before** reading documents, and that a completed callback without `drive_access_verified: true` is rejected. The inbound API enforces the flag; Legal requires evidence the workbench checks first, not only after crawl.
+
 `GOOGLE_APPLICATION_CREDENTIALS` is still required on the worker (read-only Drive scope is enough) so the callback path can grant **reader** on the returned `report_url` to the founder contact and `DATAROOM_SHARE_WITH_EMAIL` via `permissions.create` (`sendNotificationEmail=false`).
 
 | Variable | Notes |

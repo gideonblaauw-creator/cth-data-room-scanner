@@ -9,6 +9,7 @@ import pytest
 from scanner.drive_access_guard import (
     DriveAccessCheckError,
     assert_drive_not_publicly_shared,
+    check_folder_tree_not_public,
     check_resource_permissions,
 )
 
@@ -39,3 +40,25 @@ def test_passes_when_only_named_users():
     ]
     drive.list_children.return_value = []
     assert_drive_not_publicly_shared("folder-id", drive=drive)
+
+
+def test_production_blocks_when_tree_exceeds_cap(monkeypatch):
+    import scanner.config as cfg
+
+    monkeypatch.setattr(cfg, "DATAROOM_ENV", "production")
+    drive = MagicMock()
+    drive.list_permissions.return_value = [
+        {"type": "user", "emailAddress": "a@b.test", "role": "reader"},
+    ]
+    drive.list_children.return_value = [{"id": "child1", "name": "f", "mimeType": "text/plain"}]
+    err = check_folder_tree_not_public("folder-id", drive=drive, max_items=1)
+    assert isinstance(err, DriveAccessCheckError)
+    assert "more than" in err.message_en.lower()
+
+
+def test_production_requires_credentials(monkeypatch):
+    import scanner.config as cfg
+
+    monkeypatch.setattr(cfg, "DATAROOM_ENV", "production")
+    with pytest.raises(DriveAccessCheckError):
+        assert_drive_not_publicly_shared("folder-id", drive=None)

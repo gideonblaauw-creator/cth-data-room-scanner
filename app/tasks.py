@@ -96,6 +96,8 @@ def _ensure_submission_meta(
 def enqueue_scan_from_submission(queue, job: Job) -> Job:
     """Re-enqueue a scan after gates (e.g. NDA confirmation) using stored submission meta."""
     submission = (job.meta or {}).get("submission") or {}
+    preserved_meta = dict(job.meta or {})
+    job_timeout = job.timeout
     contact = legacy_contact_display(
         full_name=str(submission.get("full_name") or ""),
         email=str(submission.get("email") or ""),
@@ -118,7 +120,9 @@ def enqueue_scan_from_submission(queue, job: Job) -> Job:
         str(submission.get("phone") or ""),
         str(submission.get("source_mode") or "drive"),
         job_id=job.id,
+        job_timeout=job_timeout,
         result_ttl=86400,
+        meta=preserved_meta,
     )
 
 
@@ -136,6 +140,11 @@ def _drive_guard_before_scan(drive_url: str, source_mode: str) -> None:
     except DriveAccessCheckError as exc:
         raise ValueError(exc.bilingual_message()) from exc
     except FileNotFoundError:
+        from scanner import config
+        from scanner.drive_access_guard import credentials_unavailable_error
+
+        if config.is_production():
+            raise ValueError(credentials_unavailable_error().bilingual_message()) from None
         logger.warning("Drive credentials missing — skipping pre-scan permission check")
 
 
@@ -176,10 +185,17 @@ def run_scan_job(
         source_mode=source_mode,
     )
 
-    from app.submission_gates import mark_worker_nda_hold, worker_hold_for_nda
+    from app.submission_gates import (
+        assert_recorded_privacy_or_raise,
+        mark_worker_nda_hold,
+        worker_hold_for_nda,
+    )
 
     if job and worker_hold_for_nda(job):
         return mark_worker_nda_hold(job)
+
+    if job:
+        assert_recorded_privacy_or_raise(job)
 
     _drive_guard_before_scan(drive_url, source_mode)
 

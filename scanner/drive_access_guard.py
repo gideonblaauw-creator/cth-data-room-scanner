@@ -58,6 +58,32 @@ def _verify_failed_error() -> DriveAccessCheckError:
     )
 
 
+def credentials_unavailable_error() -> DriveAccessCheckError:
+    return DriveAccessCheckError(
+        message_es=(
+            "No podemos verificar Google Drive en este momento (credenciales no configuradas). "
+            "Contacta a CTH o sube los archivos directamente."
+        ),
+        message_en=(
+            "We cannot verify Google Drive right now (credentials not configured). "
+            "Contact CTH or upload files directly."
+        ),
+    )
+
+
+def _tree_incomplete_error() -> DriveAccessCheckError:
+    return DriveAccessCheckError(
+        message_es=(
+            f"No pudimos verificar todos los permisos del data room (más de {_MAX_ITEMS} elementos). "
+            "Reduce el tamaño del árbol, divide el envío o contacta a CTH."
+        ),
+        message_en=(
+            f"We could not verify permissions on the full data room (more than {_MAX_ITEMS} items). "
+            "Reduce the folder tree, split the submission, or contact CTH."
+        ),
+    )
+
+
 def permission_is_public_or_domain_wide(perm: dict[str, Any]) -> bool:
     ptype = (perm.get("type") or "").strip().lower()
     if ptype in _RISKY_PERMISSION_TYPES:
@@ -97,7 +123,17 @@ def check_folder_tree_not_public(
     """
     Walk folder + descendants; return an error if any item has public/domain perms.
     """
-    client = drive or DriveClient()
+    from scanner import config
+
+    if drive is not None:
+        client = drive
+    else:
+        try:
+            client = DriveClient()
+        except FileNotFoundError:
+            if config.is_production():
+                return credentials_unavailable_error()
+            return None
     checked = 0
     stack: list[tuple[str, str]] = [(folder_id, "")]
 
@@ -108,6 +144,8 @@ def check_folder_tree_not_public(
             return err
         checked += 1
         if checked > max_items:
+            if config.is_production():
+                return _tree_incomplete_error()
             logger.warning(
                 "drive_access_guard: stopped after %s items (folder %s)",
                 max_items,
