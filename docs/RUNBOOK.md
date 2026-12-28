@@ -8,7 +8,9 @@ There is no SQL database. Submissions live in **RQ job metadata** (`job.meta["su
 
 | Field | Introduced | Notes |
 |-------|------------|--------|
-| `full_name`, `email`, `phone` | 2026-12 | Required on the web form |
+| `full_name`, `email`, `phone` | 2026-12 | `phone` optional; name and email required |
+| `privacy_authorization_at`, `nda_confirmed_at` | 2026-12 | Legal gates (production) |
+| Redis `cth:privacy_authorization:{job_id}` | 2026-12 | Ley 1581 proof (no TTL; survives RQ `result_ttl`) |
 | `contact` | legacy | Combined string; still sent on webhooks for older automations |
 | `source_mode` | 2026-12 | `drive` or `upload` |
 | `uploaded_files` | 2026-12 | Agent mode: signed URLs in webhook payload |
@@ -23,8 +25,15 @@ There is no SQL database. Submissions live in **RQ job metadata** (`job.meta["su
 | `MAX_UPLOAD_BYTES` | `52428800` | Flask `MAX_CONTENT_LENGTH` — **on the VPS, change legacy `.env` value `1048576` → `52428800` before enabling file uploads** |
 | `MAX_UPLOAD_FILE_BYTES` | `26214400` | Per-file validation |
 | `UPLOAD_DATA_DIR` | `{OUTPUT_DIR}/uploads` | On-disk storage per job |
-| `UPLOAD_URL_TTL_SECONDS` | `604800` | Signed URL lifetime for agent downloads |
+| `UPLOAD_URL_TTL_SECONDS` | `7200` (≈ agent timeout) | Signed URL lifetime for agent downloads |
 | `UPLOAD_SIGNING_SECRET` | *(falls back to `DATAROOM_CALLBACK_TOKEN`)* | HMAC for `/api/internal/uploads/...` |
+| `DATAROOM_PRIVACY_AUTHORIZATION_REQUIRED` | on in production | Ley 1581 checkbox + API validation |
+| `DATAROOM_NDA_GATE_ENABLED` | on in production | Hold scans until `POST …/confirm-nda` |
+| `DATAROOM_GROWTH_DESK_ENABLED` | `false` | Monday + Slack logging only (`docs/migrations/002_growth_desk_monday_slack.md`) |
+
+**Retention / deletion:** periods for uploads, reports, Drive copies, agent workbench data, and Redis keys `cth:privacy_authorization:*` are **pending legal sign-off**. **Gideon** must define and document deletion schedules before enabling automated pruning. Until then, operators delete manually; the app does not expire authorization records automatically.
+
+The worker runs Growth desk retry sweeps on the same interval as agent timeout sweeps when logging is enabled.
 
 Ensure `web` and `worker` share the same volume mount for `OUTPUT_DIR` / `UPLOAD_DATA_DIR`.
 

@@ -55,6 +55,21 @@ Required for all deployments:
 | `DATAROOM_OTP_JOB_FAIL_WINDOW_SECONDS` | Optional; default `3600` |
 | `DATAROOM_SESSION_TTL_SECONDS` | Optional; default `86400` — verified session lifetime |
 
+### Privacy, NDA, and Drive access (before accepting founder traffic)
+
+| Variable | Notes |
+|----------|--------|
+| `DATAROOM_PRIVACY_NOTICE_URL` | **Required in production** with Ley 1581 authorization — completed EN/ES notices (legal owns copy) |
+| `DATAROOM_PRIVACY_AUTHORIZATION_REQUIRED` | Defaults to on when `DATAROOM_ENV=production` |
+| `DATAROOM_NDA_GATE_ENABLED` | Defaults to on in production — scans start after CTH `POST /api/internal/review/<id>/confirm-nda` or browser confirm |
+| `DATAROOM_SHARE_WITH_FOUNDER` | Default `false` — when `true`, founder Drive **reader** is granted on **report release**, not at scan time |
+| `UPLOAD_URL_TTL_SECONDS` | Default ≈ agent scan timeout (not 7 days) |
+| `DATAROOM_SHARE_WITH_EMAIL` | Google account that reads founder Drive folders in agent mode (show on the form) |
+
+Drive submissions are rejected when the folder tree has **anyone** or **domain-wide** permissions (web + worker + agent callback `drive_access_verified: true`). Outbound agent webhooks document this requirement.
+
+**Retention / deletion** periods are pending — operators delete uploads and reports manually until legal publishes schedules; do not configure automatic deletion yet.
+
 Do **not** set `DATAROOM_REPORT_AUTH_DISABLED` in production (startup rejects it). Missing `DATAROOM_REPORT_ACCESS_SECRET` denies report access instead of exposing released HTML.
 
 ### In-process mode (`DATAROOM_AI_MODE=inprocess`, default)
@@ -69,6 +84,8 @@ Do **not** set `DATAROOM_REPORT_AUTH_DISABLED` in production (startup rejects it
 
 No `ANTHROPIC_API_KEY` on the VPS worker. The worker POSTs each submission to a Cursor/Grok agent webhook; the agent crawls Drive, scores, uploads the report, and POSTs results back.
 
+**Before enabling agent mode in production:** run a controlled test with a non-production Drive folder and confirm the workbench performs the Drive sharing check **before** reading documents, and that a completed callback without `drive_access_verified: true` is rejected. The inbound API enforces the flag; Legal requires evidence the workbench checks first, not only after crawl.
+
 `GOOGLE_APPLICATION_CREDENTIALS` is still required on the worker (read-only Drive scope is enough) so the callback path can grant **reader** on the returned `report_url` to the founder contact and `DATAROOM_SHARE_WITH_EMAIL` via `permissions.create` (`sendNotificationEmail=false`).
 
 | Variable | Notes |
@@ -79,7 +96,7 @@ No `ANTHROPIC_API_KEY` on the VPS worker. The worker POSTs each submission to a 
 | `DATAROOM_AGENT_TIMEOUT_MINUTES` | Optional; default `120` — fail job if no callback |
 | `DATAROOM_PUBLIC_BASE_URL` | Optional; default `https://apps.cleantechhub.net` (used to build callback URLs) |
 | `DATAROOM_SHARE_WITH_EMAIL` | Optional; CTH operator inbox — also receives **reader** on the generated report via Drive API (no notification email) |
-| `DATAROOM_SHARE_WITH_FOUNDER` | Optional; default `false` — when `true`, grant **reader** on the Drive copy of the report to the submitter email (`sendNotificationEmail=false`) |
+| `DATAROOM_SHARE_WITH_FOUNDER` | Optional; default `false` — when `true`, grant **reader** on the Drive copy of the report to the submitter email **when CTH releases** the report (`sendNotificationEmail=false`) |
 | `DATAROOM_SERVE_REPORT_INLINE` | Optional; default `true` — status page **Open your report** serves HTML at `/status/<job_id>/report` (opaque job id) instead of linking straight to Drive/Docs |
 
 By default reports stay private on Drive; founders read the rendered HTML on the status URL. Optional Drive sharing does not make files public — only adds reader for named emails. After agent callback or in-process upload, partial share failures are logged and surfaced as a short note on the status page without failing the job.
@@ -106,9 +123,17 @@ By default reports stay private on Drive; founders read the rendered HTML on the
   ],
   "callback_url": "https://apps.cleantechhub.net/dataroom/api/internal/result/<submission_id>",
   "lang": "es | en",
-  "context_notes": "<optional founder context>"
+  "context_notes": "<optional founder context>",
+  "requirements": {
+    "drive_access_check": {
+      "description_en": "…",
+      "callback_field": "drive_access_verified"
+    }
+  }
 }
 ```
+
+Inbound completed callbacks for Drive jobs must include `"drive_access_verified": true` after the workbench confirms the folder is not public or domain-wide.
 
 Signed upload URLs use HMAC-SHA256 over `job_id`, filename, and `exp` (see `docs/RUNBOOK.md`).
 
@@ -121,6 +146,7 @@ Example receiving webhook (not secret): `https://api2.cursor.sh/automations/webh
   "submission_id": "<same uuid>",
   "status": "completed",
   "report_url": "https://drive.google.com/drive/folders/...",
+  "drive_access_verified": true,
   "result": { }
 }
 ```

@@ -22,6 +22,9 @@ def build_submission_record(
     upload_file_names: list[str] | None = None,
     uploaded_files: list[dict[str, Any]] | None = None,
     upload_folder_id: str | None = None,
+    privacy_authorization_at: str | None = None,
+    privacy_notice_version: str | None = None,
+    marketing_consent: bool | None = None,
 ) -> dict[str, Any]:
     names = list(upload_file_names or [])
     record: dict[str, Any] = {
@@ -40,6 +43,12 @@ def build_submission_record(
         record["upload_folder_id"] = upload_folder_id
     if uploaded_files is not None:
         record["uploaded_files"] = uploaded_files
+    if privacy_authorization_at:
+        record["privacy_authorization_at"] = privacy_authorization_at
+    if privacy_notice_version:
+        record["privacy_notice_version"] = privacy_notice_version
+    if marketing_consent is not None:
+        record["marketing_consent"] = bool(marketing_consent)
     return record
 
 

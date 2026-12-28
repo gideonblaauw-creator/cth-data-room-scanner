@@ -20,6 +20,19 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+def _growth_desk_retry_sweep_loop(redis_conn: Redis, interval_seconds: int) -> None:
+    from app.growth_desk import sweep_growth_desk_retries
+
+    while True:
+        time.sleep(interval_seconds)
+        try:
+            processed = sweep_growth_desk_retries()
+            if processed:
+                logger.info("Growth desk retry sweep processed %d entries", processed)
+        except Exception:
+            logger.exception("Growth desk retry sweep failed")
+
+
 def _agent_timeout_sweep_loop(redis_conn: Redis, interval_seconds: int) -> None:
     from app.agent import sweep_agent_timeouts
 
@@ -37,15 +50,23 @@ def main():
     redis_conn = Redis.from_url(REDIS_URL)
     interval = DATAROOM_AGENT_SWEEP_INTERVAL_SECONDS
     if interval > 0:
-        thread = threading.Thread(
+        threading.Thread(
             target=_agent_timeout_sweep_loop,
             args=(redis_conn, interval),
             daemon=True,
             name="agent-timeout-sweep",
-        )
-        thread.start()
+        ).start()
         logger.info(
             "Agent timeout sweep thread started (every %s seconds)", interval
+        )
+        threading.Thread(
+            target=_growth_desk_retry_sweep_loop,
+            args=(redis_conn, interval),
+            daemon=True,
+            name="growth-desk-retry-sweep",
+        ).start()
+        logger.info(
+            "Growth desk retry sweep thread started (every %s seconds)", interval
         )
     worker = Worker([RQ_QUEUE_NAME], connection=redis_conn)
     worker.work(with_scheduler=False)

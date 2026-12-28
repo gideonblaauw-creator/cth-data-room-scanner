@@ -33,6 +33,7 @@ STATUS_CSS: dict[str, str] = {
     "started": "started",
     "finished": "finished",
     "pending_review": "started",
+    "awaiting_nda": "queued",
     "failed": "failed",
 }
 
@@ -41,6 +42,7 @@ STATUS_LABEL: dict[str, str] = {
     "started": "Generating report",
     "finished": "Report ready",
     "pending_review": "Under CTH review",
+    "awaiting_nda": "Awaiting signed NDA",
     "failed": "Could not complete",
 }
 
@@ -49,6 +51,7 @@ STATUS_LABEL_ES: dict[str, str] = {
     "started": "Generando informe",
     "finished": "Informe listo",
     "pending_review": "En revisión CTH",
+    "awaiting_nda": "Pendiente de NDA firmado",
     "failed": "No se pudo completar",
 }
 
@@ -242,7 +245,6 @@ def build_status_context(
 
     from app.report_auth import ROLE_CTH, form_csrf_token, session_role_for_job
     from app.report_release import is_report_released, require_report_release
-
     report_link = choose_report_link(
         job,
         job_id=job_id,
@@ -259,6 +261,15 @@ def build_status_context(
     release_csrf_token = (
         form_csrf_token(job_id=job_id, action="release")
         if show_release_form
+        else None
+    )
+    show_nda_confirm_form = (
+        status_key == "awaiting_nda"
+        and role == ROLE_CTH
+    )
+    nda_confirm_csrf_token = (
+        form_csrf_token(job_id=job_id, action="confirm_nda")
+        if show_nda_confirm_form
         else None
     )
     result_lines: list[str] = []
@@ -288,12 +299,19 @@ def build_status_context(
         "access_granted": access_granted,
         "show_release_form": show_release_form,
         "release_csrf_token": release_csrf_token,
+        "show_nda_confirm_form": show_nda_confirm_form,
+        "nda_confirm_csrf_token": nda_confirm_csrf_token,
     }
 
 
 def agent_status_key(job: Job, fallback: str) -> str:
     """Map agent meta + RQ state to queued/started/finished/failed."""
     from app.report_release import is_report_released, require_report_release
+    from app.submission_gates import scan_hold_status_key
+
+    hold = scan_hold_status_key(job)
+    if hold:
+        return hold
 
     meta = job.meta or {}
     state = meta.get(META_AGENT_STATE)

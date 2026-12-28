@@ -81,6 +81,9 @@ def upload_report(
 
     share_target = result["html_url"]
     share_outcome = share_report_resource(
-        share_target, founder_email=founder_email, drive=client
+        share_target,
+        founder_email=founder_email,
+        drive=client,
+        share_founder=False,
     )
     return result, share_outcome

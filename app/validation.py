@@ -37,7 +37,7 @@ def normalize_phone_e164(value: str) -> str:
 def validate_phone(value: str) -> str | None:
     text = (value or "").strip()
     if not text:
-        return "Indica un teléfono válido. / Enter a valid phone number."
+        return None
     normalized = normalize_phone_e164(text)
     if not normalized.startswith("+"):
         return (

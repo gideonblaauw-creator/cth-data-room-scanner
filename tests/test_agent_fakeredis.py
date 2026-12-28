@@ -76,6 +76,7 @@ def _callback_body(submission_id: str) -> dict:
         "submission_id": submission_id,
         "status": "completed",
         "report_url": "https://drive.google.com/drive/folders/report-int",
+        "drive_access_verified": True,
         "result": result,
     }
 
