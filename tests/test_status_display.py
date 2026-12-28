@@ -55,7 +55,13 @@ def test_submission_lines_mask_pii():
             "source_mode": "drive",
         }
     }
-    ctx = build_status_context(job, status_key="started", result_text=None, error_text=None)
+    ctx = build_status_context(
+        job,
+        job_id="job-mask",
+        status_key="started",
+        result_text=None,
+        error_text=None,
+    )
     joined = " ".join(ctx["result_lines"])
     assert "ada@fixture.test" not in joined
     assert "+573001234567" not in joined
@@ -95,6 +101,7 @@ def test_build_status_context_report_link():
     }
     ctx = build_status_context(
         job,
+        job_id="job-report",
         status_key="finished",
         result_text=None,
         error_text=None,
@@ -125,6 +132,7 @@ def test_build_status_context_spanish_result_labels():
     }
     ctx = build_status_context(
         job,
+        job_id="job-es",
         status_key="finished",
         result_text=None,
         error_text=None,

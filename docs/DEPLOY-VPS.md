@@ -65,9 +65,10 @@ No `ANTHROPIC_API_KEY` on the VPS worker. The worker POSTs each submission to a 
 | `DATAROOM_AGENT_TIMEOUT_MINUTES` | Optional; default `120` — fail job if no callback |
 | `DATAROOM_PUBLIC_BASE_URL` | Optional; default `https://apps.cleantechhub.net` (used to build callback URLs) |
 | `DATAROOM_SHARE_WITH_EMAIL` | Optional; CTH operator inbox — also receives **reader** on the generated report via Drive API (no notification email) |
-| `DATAROOM_SHARE_WITH_FOUNDER` | Optional; default `true` — grant **reader** on the report URL to the submission `contact` when it is a valid email |
+| `DATAROOM_SHARE_WITH_FOUNDER` | Optional; default `false` — when `true`, grant **reader** on the Drive copy of the report to the submitter email (`sendNotificationEmail=false`) |
+| `DATAROOM_SERVE_REPORT_INLINE` | Optional; default `true` — status page **Open your report** serves HTML at `/status/<job_id>/report` (opaque job id) instead of linking straight to Drive/Docs |
 
-After the agent callback (or in-process upload), the worker uses the service account to call Drive `permissions.create` on the `report_url` resource (`sendNotificationEmail=false`). Founders open the report from the status page link; failures are logged and surfaced as a short non-sensitive note on the status page without failing the job.
+By default reports stay private on Drive; founders read the rendered HTML on the status URL. Optional Drive sharing does not make files public — only adds reader for named emails. After agent callback or in-process upload, partial share failures are logged and surfaced as a short note on the status page without failing the job.
 
 **Outbound webhook** (`POST` to `DATAROOM_AGENT_WEBHOOK_URL`, header `Authorization: Bearer <DATAROOM_AGENT_WEBHOOK_SECRET>`, JSON body):
 
@@ -149,7 +150,29 @@ cd /opt/cth-data-room-scanner
 docker compose pull   # if using prebuilt images later
 docker compose up -d --build
 docker compose ps
+./scripts/record_deployed_commit.sh
 ```
+
+`DEPLOYED_COMMIT` in the repo root records the git revision that last passed the steps above. It is a file on the server only (listed in `.gitignore`) — not committed to GitHub.
+
+### Reconcile deployment records (read-only safe)
+
+When operators suspect drift between running containers and documentation:
+
+```bash
+cd /opt/cth-data-room-scanner
+echo "git HEAD:     $(git rev-parse HEAD)"
+echo "DEPLOYED_COMMIT: $(cat DEPLOYED_COMMIT 2>/dev/null || echo '(missing)')"
+docker compose ps
+```
+
+After a **verified** deploy (health check + smoke tests pass), update the record:
+
+```bash
+./scripts/record_deployed_commit.sh
+```
+
+Do not rewrite `DEPLOYED_COMMIT` until compose is up and `/dataroom/health` is OK. Mismatch alone is not a reason to roll back; reconcile intentionally.
 
 Web and worker must reach Redis on the Compose network (`redis:6379`). If `/dataroom/health` shows `"redis": false`, verify from inside the web container:
 

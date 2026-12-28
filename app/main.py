@@ -351,6 +351,31 @@ def create_app() -> Flask:
             return {"error": "not found"}, 404
         return send_file(path, as_attachment=False, download_name=name)
 
+    @app.route("/status/<job_id>/report")
+    def job_report_html(job_id: str):
+        from app.report_access import (
+            report_html_path_from_job,
+            resolve_safe_report_path,
+        )
+
+        try:
+            job = Job.fetch(job_id, connection=redis_conn)
+        except Exception:
+            return {"error": "not found"}, 404
+
+        status_key = agent_status_key(job, _job_status_label(job.get_status()))
+        if status_key != "finished":
+            return {"error": "report not ready"}, 403
+
+        rq_result = job.result if job.is_finished else None
+        path = report_html_path_from_job(job, rq_result)
+        if not path:
+            return {"error": "report not available"}, 404
+        safe = resolve_safe_report_path(path)
+        if safe is None:
+            return {"error": "report not available"}, 404
+        return send_file(safe, mimetype="text/html; charset=utf-8")
+
     @app.route("/status/<job_id>")
     def job_status(job_id: str):
         ui_lang = resolve_ui_lang(request)
@@ -402,6 +427,7 @@ def create_app() -> Flask:
 
         ctx = build_status_context(
             job,
+            job_id=job_id,
             status_key=status_key,
             result_text=result_text,
             error_text=error,

@@ -129,7 +129,7 @@ def run_scan_job(
         source_mode=source_mode,
     )
 
-    if is_agent_mode():
+    if is_agent_mode() and source_mode != "upload":
         return _run_agent_scan_job(
             job,
             drive_url=drive_url,
@@ -185,6 +185,8 @@ def run_scan_job(
             job.meta = job.meta or {}
             if result.report_url:
                 job.meta["report_url"] = result.report_url
+            if result.html_path:
+                job.meta["report_html_path"] = result.html_path
             if share_note:
                 job.meta["share_status_note"] = share_note
             job.save_meta()

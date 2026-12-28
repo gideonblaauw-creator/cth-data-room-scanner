@@ -13,6 +13,7 @@ __pycache__/
 node_modules/
 /tmp/
 .pytest_cache/
+DEPLOYED_COMMIT
 
 # Reports are in Drive, not in the repo
 *.pdf

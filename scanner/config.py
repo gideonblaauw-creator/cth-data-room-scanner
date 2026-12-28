@@ -42,8 +42,15 @@ DATAROOM_PUBLIC_BASE_URL = os.getenv(
     "DATAROOM_PUBLIC_BASE_URL", "https://apps.cleantechhub.net"
 ).strip()
 DATAROOM_SHARE_WITH_EMAIL = os.getenv("DATAROOM_SHARE_WITH_EMAIL", "").strip()
-_DATAROOM_SHARE_WITH_FOUNDER_RAW = os.getenv("DATAROOM_SHARE_WITH_FOUNDER", "true")
+_DATAROOM_SHARE_WITH_FOUNDER_RAW = os.getenv("DATAROOM_SHARE_WITH_FOUNDER", "false")
 DATAROOM_SHARE_WITH_FOUNDER = _DATAROOM_SHARE_WITH_FOUNDER_RAW.strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+_DATAROOM_SERVE_REPORT_INLINE_RAW = os.getenv("DATAROOM_SERVE_REPORT_INLINE", "true")
+DATAROOM_SERVE_REPORT_INLINE = _DATAROOM_SERVE_REPORT_INLINE_RAW.strip().lower() in (
     "1",
     "true",
     "yes",

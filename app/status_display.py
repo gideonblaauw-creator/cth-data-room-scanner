@@ -215,6 +215,7 @@ def _submission_contact_lines(job: Job, *, ui_lang: str = "es") -> list[str]:
 def build_status_context(
     job: Job,
     *,
+    job_id: str,
     status_key: str,
     result_text: str | None,
     error_text: str | None,
@@ -222,7 +223,9 @@ def build_status_context(
     ui_lang: str = "es",
 ) -> dict[str, Any]:
     """Template context for the status panel."""
-    report_link = report_url_from_job(job, rq_result)
+    from app.report_access import choose_report_link
+
+    report_link = choose_report_link(job, job_id=job_id, rq_result=rq_result)
     result_lines: list[str] = _submission_contact_lines(job, ui_lang=ui_lang)
 
     agent_payload = get_agent_result(job)
