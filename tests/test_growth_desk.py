@@ -64,6 +64,20 @@ class TestGrowthDeskSync:
         on_submission_enqueued(job)
         job.save_meta.assert_not_called()
 
+    def test_skips_manually_queued_job_without_submission_meta(self, growth_env):
+        """Operator/RQ enqueue without meta['submission'] must not open Monday or Slack intake."""
+        job = MagicMock()
+        job.id = "manual-rq-job-0000-0000-0000-000000000001"
+        job.meta = {}
+        with (
+            patch("app.growth_desk.monday.create_submission_item") as create,
+            patch("app.growth_desk.slack.post_growth_slack_message") as slack,
+        ):
+            on_submission_enqueued(job)
+        create.assert_not_called()
+        slack.assert_not_called()
+        job.save_meta.assert_not_called()
+
     def test_intake_creates_monday_and_slack(self, growth_env):
         job = _job_with_submission()
         monday_calls = []
@@ -231,6 +245,36 @@ class TestFormConsentEnforcement:
                 follow_redirects=False,
             )
         assert res.status_code == 302
+
+    def test_authorization_record_save_failure_does_not_enqueue(self, app_growth):
+        app, queue = app_growth
+        with (
+            patch(
+                "app.privacy_authorization_store.persist_authorization_record",
+                side_effect=RuntimeError("redis unavailable"),
+            ),
+            patch("app.notify.notify_submission") as notify,
+            patch("app.growth_desk.on_submission_enqueued") as growth_hook,
+            patch("scanner.drive_access_guard.assert_drive_not_publicly_shared"),
+        ):
+            res = app.test_client().post(
+                "/scan",
+                data={
+                    "company_name": "Synthetic Co",
+                    "full_name": "Test User",
+                    "email": "test@synthetic.test",
+                    "phone": "+57 300 123 4567",
+                    "source_mode": "drive",
+                    "drive_url": "https://drive.google.com/drive/folders/abcdefghij",
+                    "privacy_consent": "1",
+                },
+                follow_redirects=False,
+            )
+        assert res.status_code == 200
+        assert "autorización" in res.text.lower() or "authorization" in res.text.lower()
+        queue.enqueue.assert_not_called()
+        notify.assert_not_called()
+        growth_hook.assert_not_called()
 
 
 def test_sweep_growth_desk_retries_disabled(monkeypatch):

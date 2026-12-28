@@ -50,3 +50,24 @@ def test_assert_privacy_requires_durable_redis_record(monkeypatch):
     with patch("app.privacy_authorization_store.load_authorization_record", return_value=None):
         with pytest.raises(ValueError, match="durable authorization record"):
             assert_recorded_privacy_or_raise(job)
+
+
+def test_future_submission_api_must_persist_before_enqueue(monkeypatch):
+    """
+    Guard note for future JSON/programmatic submission endpoints (none wired today).
+
+    validate_api_submission_payload only validates inbound consent fields. Workers fail
+    closed unless persist_authorization_record ran before enqueue (same ordering as
+    app.main.submit_scan). Passing API validation alone is not enough.
+    """
+    monkeypatch.setattr(cfg, "privacy_authorization_required", lambda: True)
+    monkeypatch.setattr(cfg, "privacy_notice_configured", lambda: True)
+    assert validate_api_submission_payload({"privacy_consent": "1"}) is None
+
+    monkeypatch.setattr(cfg, "REDIS_URL", "redis://fakeredis/0")
+    job = MagicMock()
+    job.id = "api-shaped-manual-job"
+    job.meta = {}
+    with patch("app.privacy_authorization_store.load_authorization_record", return_value=None):
+        with pytest.raises(ValueError, match="durable authorization record"):
+            assert_recorded_privacy_or_raise(job)
