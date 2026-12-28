@@ -89,6 +89,13 @@ def friendly_status_label(status_key: str, *, ui_lang: str = "en") -> str:
     return labels.get(status_key, status_key.replace("_", " ").title())
 
 
+def public_otp_verify_error(*, ui_lang: str = "es") -> str:
+    """Founder-facing OTP failure copy — no account or role hints."""
+    if ui_lang == "en":
+        return "Invalid or expired code. Check your email and try again."
+    return "Código no válido o caducado. Comprueba el correo e inténtalo de nuevo."
+
+
 def sanitize_user_error(message: str | None, *, ui_lang: str = "es") -> str:
     generic = _labels(ui_lang)["error_generic"]
     text = (message or "").strip()
@@ -231,11 +238,28 @@ def build_status_context(
     """Template context for the status panel."""
     from app.report_access import choose_report_link
 
+    from flask import has_request_context
+
+    from app.report_auth import ROLE_CTH, form_csrf_token, session_role_for_job
+    from app.report_release import is_report_released, require_report_release
+
     report_link = choose_report_link(
         job,
         job_id=job_id,
         rq_result=rq_result,
         access_granted=access_granted,
+    )
+    role = session_role_for_job(job_id) if has_request_context() else None
+    show_release_form = (
+        status_key == "pending_review"
+        and require_report_release()
+        and not is_report_released(job)
+        and role == ROLE_CTH
+    )
+    release_csrf_token = (
+        form_csrf_token(job_id=job_id, action="release")
+        if show_release_form
+        else None
     )
     result_lines: list[str] = []
     if access_granted:
@@ -262,6 +286,8 @@ def build_status_context(
         "report_auth_required": report_auth_required,
         "auth_panel": auth_panel,
         "access_granted": access_granted,
+        "show_release_form": show_release_form,
+        "release_csrf_token": release_csrf_token,
     }
 
 

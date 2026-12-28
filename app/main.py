@@ -31,6 +31,7 @@ from app.agent import (
 from app.status_display import (
     agent_status_key,
     build_status_context,
+    public_otp_verify_error,
 )
 from app.ui import FORM_HTML
 from app.ui_lang import attach_ui_lang_cookie, lang_toggle_href, resolve_ui_lang
@@ -162,6 +163,9 @@ def _auth_panel_html(
         + "<form method=\"post\" action=\""
         + url_for("verify_report_code", job_id=job_id)
         + "\" class=\"auth-form\">"
+        + "<label>"
+        + ("Correo" if es else "Email")
+        + ' <input name="email" type="email" required autocomplete="email"></label>'
         + "<label>"
         + ("Código" if es else "Code")
         + ' <input name="code" inputmode="numeric" pattern="[0-9]{6}" required></label>'
@@ -502,6 +506,7 @@ def create_app() -> Flask:
         from app.report_auth import (
             authenticate_cth_otp,
             authenticate_founder_otp,
+            is_cth_reviewer_email,
             may_view_report,
             report_access_configured,
         )
@@ -516,11 +521,11 @@ def create_app() -> Flask:
 
         email = request.form.get("email", "").strip().lower()
         code = request.form.get("code", "").strip()
-        ok, err = authenticate_founder_otp(
+        ok, _err = authenticate_founder_otp(
             redis_conn, job, job_id=job_id, email=email, code=code
         )
-        if not ok:
-            ok, err = authenticate_cth_otp(
+        if not ok and is_cth_reviewer_email(email):
+            ok, _err = authenticate_cth_otp(
                 redis_conn, job_id=job_id, email=email, code=code
             )
         if ok:
@@ -529,7 +534,7 @@ def create_app() -> Flask:
             job_id=job_id,
             ui_lang=ui_lang,
             submitter_email_masked=None,
-            message=err,
+            message=public_otp_verify_error(ui_lang=ui_lang),
         )
         ctx = build_status_context(
             job,
@@ -559,6 +564,43 @@ def create_app() -> Flask:
             return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
         token = request.form.get("cth_token", "")
         ok, _err = authenticate_cth_token(job_id=job_id, token=token)
+        return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+
+    @app.route("/status/<job_id>/release", methods=["POST"])
+    def release_report_browser(job_id: str):
+        from app.report_auth import (
+            ROLE_CTH,
+            cth_identity_from_request,
+            report_access_configured,
+            session_role_for_job,
+            verify_form_csrf,
+        )
+        from app.report_release import is_report_released, release_report_for_job
+
+        ui_lang = resolve_ui_lang(request)
+        if not report_access_configured():
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        if not verify_form_csrf(
+            request.form.get("csrf_token"),
+            job_id=job_id,
+            action="release",
+        ):
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        if session_role_for_job(job_id) != ROLE_CTH:
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        reviewer = cth_identity_from_request(request, job_id)
+        if not reviewer:
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        try:
+            job = Job.fetch(job_id, connection=redis_conn)
+        except Exception:
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        if is_report_released(job):
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
+        try:
+            release_report_for_job(job, reviewer=reviewer)
+        except ValueError:
+            return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
         return redirect(url_for("job_status", job_id=job_id, ui_lang=ui_lang))
 
     @app.route("/api/internal/review/<job_id>/release", methods=["POST"])
