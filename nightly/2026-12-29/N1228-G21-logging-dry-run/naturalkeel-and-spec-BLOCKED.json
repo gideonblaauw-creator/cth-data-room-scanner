@@ -1,0 +1,21 @@
+{
+  "status": "BLOCKED",
+  "reason": "missing_input",
+  "attempted": [
+    {
+      "repo": "https://github.com/gideonblaauw-creator/cth-naturalkeel",
+      "branch": "cursor/growth-submission-logging-9888",
+      "pr": 9,
+      "error": "git clone: remote: Repository not found"
+    },
+    {
+      "repo": "https://github.com/gideonblaauw-creator/mubon-workshop",
+      "branch": "cursor/growth-remaining-0263",
+      "path": "specs/app-submission-logging-spec.md",
+      "pr": 13,
+      "error": "git clone: remote: Repository not found; GitHub API get_file_contents: 404"
+    }
+  ],
+  "synthetic_only": true,
+  "live_integrations": false
+}

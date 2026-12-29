@@ -1,0 +1,78 @@
+{
+  "app": "DataroomScanner",
+  "consent_gate_without_authorization": {
+    "growth_meta_saved": false,
+    "monday_graphql_calls": 0,
+    "slack_post_calls": 0
+  },
+  "idempotency_intake_retry": {
+    "monday_update_called": false,
+    "slack_posts": 0
+  },
+  "live_monday_calls": 0,
+  "live_slack_calls": 0,
+  "phases": {
+    "intake": {
+      "monday_column_values": {
+        "email_mkplaceholder_email": {
+          "email": "dry-run@synthetic.cth.invalid",
+          "text": "dry-run@synthetic.cth.invalid"
+        },
+        "link_mkplaceholder_ops_link": {
+          "text": "CTH ops",
+          "url": "https://apps.synthetic.cth.invalid/dataroom/status/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        },
+        "status_mkplaceholder_verdict": {
+          "label": "Pending"
+        },
+        "text_mkplaceholder_company": "N1228 Synthetic Ventures",
+        "text_mkplaceholder_consent_basis": "Ley 1581 \u2014 notice 2026-12-28 \u2014 no marketing opt-in",
+        "text_mkplaceholder_source_app": "DataroomScanner",
+        "text_mkplaceholder_submission_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+      },
+      "slack_text": "[DataroomScanner] New submission \u2014 ref DS-aaaaaaaa \u2014 status: intake"
+    },
+    "review_released": {
+      "monday_updates": [
+        {
+          "boardId": "18442591481",
+          "columnValues": "{\"status_mkplaceholder_verdict\": {\"label\": \"Strong\"}}",
+          "itemId": "monday-dry-run-item-1"
+        }
+      ],
+      "slack_text": "[DataroomScanner] Submission DS-aaaaaaaa \u2014 status: review_released"
+    },
+    "scan_complete": {
+      "monday_updates": [
+        {
+          "boardId": "18442591481",
+          "columnValues": "{\"status_mkplaceholder_verdict\": {\"label\": \"Maybe\"}}",
+          "itemId": "monday-dry-run-item-1"
+        }
+      ],
+      "slack_text": "[DataroomScanner] Submission DS-aaaaaaaa \u2014 status: scan_complete_pending_review"
+    }
+  },
+  "reference_payload": {
+    "has_recorded_authorization": true,
+    "monday_columns": {
+      "email_mkplaceholder_email": {
+        "email": "dry-run@synthetic.cth.invalid",
+        "text": "dry-run@synthetic.cth.invalid"
+      },
+      "link_mkplaceholder_ops_link": {
+        "text": "CTH ops",
+        "url": "https://apps.synthetic.cth.invalid/dataroom/status/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+      },
+      "status_mkplaceholder_verdict": {
+        "label": "Pending"
+      },
+      "text_mkplaceholder_company": "N1228 Synthetic Ventures",
+      "text_mkplaceholder_consent_basis": "Ley 1581 \u2014 notice 2026-12-28 \u2014 no marketing opt-in",
+      "text_mkplaceholder_source_app": "DataroomScanner",
+      "text_mkplaceholder_submission_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    },
+    "slack_intake_template": "[DataroomScanner] New submission \u2014 ref DS-aaaaaaaa \u2014 status: intake"
+  },
+  "synthetic_only": true
+}

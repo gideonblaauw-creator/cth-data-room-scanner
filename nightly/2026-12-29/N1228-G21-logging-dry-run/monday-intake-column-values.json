@@ -1,0 +1,17 @@
+{
+  "email_mkplaceholder_email": {
+    "email": "dry-run@synthetic.cth.invalid",
+    "text": "dry-run@synthetic.cth.invalid"
+  },
+  "link_mkplaceholder_ops_link": {
+    "text": "CTH ops",
+    "url": "https://apps.synthetic.cth.invalid/dataroom/status/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+  },
+  "status_mkplaceholder_verdict": {
+    "label": "Pending"
+  },
+  "text_mkplaceholder_company": "N1228 Synthetic Ventures",
+  "text_mkplaceholder_consent_basis": "Ley 1581 \u2014 notice 2026-12-28 \u2014 no marketing opt-in",
+  "text_mkplaceholder_source_app": "DataroomScanner",
+  "text_mkplaceholder_submission_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+}
